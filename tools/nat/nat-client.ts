@@ -226,13 +226,85 @@ export interface NatInvoiceRow {
   [field: string]: unknown;
 }
 
+/** One online allowance-query (btb412w) row. `processDate` is its 最後異動時間. */
+export interface NatAllowanceRow {
+  allowanceNumber: string;
+  allowanceDate: string; // yyyymmdd
+  /** Line sequence within the allowance: the list is one row per allowance line. */
+  allowSequenceNumber: string;
+  originalInvoiceNumber: string;
+  originalInvoiceDate: string; // yyyymmdd
+  sellerId: string;
+  sellerName?: string;
+  buyerId: string;
+  buyerName?: string;
+  /** This line's net amount and tax; `allowanceTotal`/`allowanceTax` are the whole allowance's. */
+  amount: number;
+  tax: number;
+  allowanceTotal: number;
+  allowanceTax: number;
+  extStatus: string;
+  processDate: string;
+  token: string;
+  [field: string]: unknown;
+}
+
+/** One invoice's header and line items, from the detail endpoint. */
+export interface NatInvoiceDetail {
+  /** Header: the list row's fields plus addresses, `invalidReason`, `status3Timestamp` (void) and more. */
+  master: Record<string, unknown>;
+  details: Array<Record<string, unknown>>;
+}
+
 /** Online-query 資料類型: 0 = 全部, 1 = 有買受人統編 (B2B), 2 = 無買受人統編 (B2C). */
 export type BusinessType = "0" | "1" | "2";
+
+/**
+ * 發票狀態 / 折讓狀態, as a row's `extStatus` and as the queries' status filter (`invStatus`
+ * for invoices, `extStatus` for allowances; `"0"` = all). Labels are the SPA's own, where
+ * codes 1/2 read 折讓… on the allowance screen. A void is 3 or 4.
+ */
+export const DOCUMENT_STATUS = {
+  "1": "開立未確認",
+  "2": "開立已確認",
+  "3": "作廢未確認",
+  "4": "作廢已確認",
+  "5": "退回未確認",
+  "6": "退回已確認",
+  "7": "已註銷",
+} as const;
+export type DocumentStatus = keyof typeof DOCUMENT_STATUS;
+
+/** Whether a row's `extStatus` is a void (作廢未確認 or 作廢已確認). */
+export const isVoided = (row: { extStatus?: unknown }): boolean => ["3", "4"].includes(String(row.extStatus));
+
+/** Optional filters of the online invoice query (btb411w). */
+export interface InvoiceFilters {
+  /** 發票狀態 (`invStatus`); omitted = all. */
+  status?: DocumentStatus;
+  /**
+   * 最後異動日期 (`modifyDateBegin`/`End`), Taipei days, both or neither: keeps rows whose
+   * `processDate` falls in the range. An upload, a void and a 註銷 each move `processDate`,
+   * so this is the incremental-sync filter. Keep it to a few days: a range of a month or
+   * more took 20-30 s and sometimes died at the gateway.
+   */
+  modifiedFrom?: string;
+  modifiedTo?: string;
+  sellerBan?: string;
+  buyerBan?: string;
+  /** 傳送方: the value-added centre (or the seller itself) that uploaded the invoice. */
+  senderBan?: string;
+  invoiceNumberBegin?: string;
+  invoiceNumberEnd?: string;
+}
 
 /** One online request the query was split into, and what it returned. */
 export interface QuerySlice {
   from: string;
   to: string;
+  /** Set when the request carried a 最後異動日期 filter. */
+  modifiedFrom?: string;
+  modifiedTo?: string;
   invType: InvType;
   businessType: BusinessType;
   /** `"no-content"` = HTTP 204 with the platform's no-data alert. */
@@ -267,7 +339,8 @@ export interface RawResponse {
 }
 
 const ALERT_NO_DATA = "INV-SELECT-0001-W";
-const ALERT_OVER_LIMIT = "BTB-BTB411W-0017-W";
+// 查詢筆數上限: the same message on the invoice (411) and allowance (412) screens.
+const ALERT_OVER_LIMIT = /^BTB-BTB41[12]W-0017-W$/;
 
 /**
  * Turn a raw response into JSON. An HTTP 204 is resolved by its `x-inv-alert` header:
@@ -287,7 +360,7 @@ export function parseApiResponse<T>(method: string, url: string, r: RawResponse,
     try {
       params = JSON.parse(decodeURIComponent(r.alertParams ?? "[]")) as string[];
     } catch {}
-    if (r.alert === ALERT_OVER_LIMIT) throw new NatOverLimitError(Number(params[0]), Number(params[1]));
+    if (ALERT_OVER_LIMIT.test(r.alert)) throw new NatOverLimitError(Number(params[0]), Number(params[1]));
     throw new Error(`${where} → HTTP 204 with alert ${r.alert} ${JSON.stringify(params)}`);
   }
   if (!r.text) {
@@ -431,23 +504,28 @@ export class NatClient {
     to: string;
     invType: InvType;
     businessType: BusinessType;
-    invoiceNumberBegin?: string;
-    invoiceNumberEnd?: string;
     page?: number;
     size?: number;
-  }): Promise<NatPage<NatInvoiceRow> | null> {
+  } & InvoiceFilters): Promise<NatPage<NatInvoiceRow> | null> {
+    // One bound alone answers 204 "最後異動日期區間不完整", which would read as no rows.
+    if (!opts.modifiedFrom !== !opts.modifiedTo) throw new Error("NAT invoice query needs both modifiedFrom and modifiedTo, or neither");
     const qs = new URLSearchParams({
       invoiceDateBegin: iso(opts.from),
       invoiceDateEnd: iso(opts.to, true),
       companyBan: opts.ban,
       queryInvType: opts.invType,
       queryBusinessType: opts.businessType,
-      invStatus: "0",
+      invStatus: opts.status ?? "0",
       invType: "00",
       showMessage: "true",
       page: String(opts.page ?? 0),
       size: String(opts.size ?? PAGE_SIZE),
     });
+    if (opts.modifiedFrom && opts.modifiedTo) {
+      qs.set("modifyDateBegin", iso(opts.modifiedFrom));
+      qs.set("modifyDateEnd", iso(opts.modifiedTo, true));
+    }
+    for (const k of ["sellerBan", "buyerBan", "senderBan"] as const) if (opts[k]) qs.set(k, opts[k]);
     // The SPA's own names (from its generated API client) are invoiceNumberBegin/End;
     // invoiceNumberStart/End (the UI model's names) make the query 204.
     if (opts.invoiceNumberBegin) qs.set("invoiceNumberBegin", opts.invoiceNumberBegin);
@@ -458,10 +536,12 @@ export class NatClient {
   /**
    * Online invoice query (即時): every row in [from, to] (range ≤ 2 months). The platform
    * refuses any result over 200 rows, so an over-limit request is split: 進銷項 into 進項 +
-   * 銷項, then 全部 into B2B + B2C, then the date range in halves. A single day of a single
-   * type that is still over 200 rows cannot be read online — that throws NatOverLimitError;
-   * use exportInvoices (the 非即時 CSV job) for it. `onSlice` reports each request that
-   * answered, including empty ones. Optional `invoiceNumberBegin`/`End` filter by number.
+   * 銷項, then 全部 into B2B + B2C, then the 最後異動日期 range in halves (when one is set),
+   * then the invoice-date range in halves. A single day of a single type that is still over
+   * 200 rows cannot be read online — that throws NatOverLimitError; use exportInvoices (the
+   * 非即時 CSV job) for it. `onSlice` reports each request that answered, including empty
+   * ones. The server accepts an invoice-date range of years (the 2-month cap is the SPA's);
+   * only the row count limits it. See InvoiceFilters for the optional filters.
    */
   async queryInvoices(opts: {
     ban: string;
@@ -469,39 +549,99 @@ export class NatClient {
     to: string;
     invType: InvType;
     businessType?: BusinessType;
-    invoiceNumberBegin?: string;
-    invoiceNumberEnd?: string;
     onSlice?: (slice: QuerySlice) => void;
-  }): Promise<NatInvoiceRow[]> {
+  } & InvoiceFilters): Promise<NatInvoiceRow[]> {
     const out = new Map<string, NatInvoiceRow>();
-    const run = async (from: string, to: string, invType: InvType, businessType: BusinessType): Promise<void> => {
+    type Modified = { modifiedFrom?: string; modifiedTo?: string };
+    const halves = (a: string, b: string): [[string, string], [string, string]] => {
+      const mid = addDays(a, Math.floor(daysBetween(a, b) / 2));
+      return [[a, mid], [addDays(mid, 1), b]];
+    };
+    const run = async (from: string, to: string, invType: InvType, businessType: BusinessType, mod: Modified): Promise<void> => {
       try {
         const { rows, noContent } = await fetchAllPages(
-          (page) => this.queryInvoicePage({ ...opts, from, to, invType, businessType, page }),
+          (page) => this.queryInvoicePage({ ...opts, ...mod, from, to, invType, businessType, page }),
           `NAT invoice query ${invType}/${businessType} ${from}..${to}`,
         );
-        opts.onSlice?.({ from, to, invType, businessType, result: noContent ? "no-content" : "rows", totalElements: rows.length });
+        opts.onSlice?.({ from, to, ...mod, invType, businessType, result: noContent ? "no-content" : "rows", totalElements: rows.length });
         for (const row of rows) out.set(`${row.sellerId}|${row.buyerId}|${row.invoiceNumber}|${row.invoiceDate}`, row);
       } catch (e) {
         if (!(e instanceof NatOverLimitError)) throw e;
         if (invType === "0") {
-          await run(from, to, "1", businessType);
-          await run(from, to, "2", businessType);
+          await run(from, to, "1", businessType, mod);
+          await run(from, to, "2", businessType, mod);
         } else if (businessType === "0") {
-          await run(from, to, invType, "1");
-          await run(from, to, invType, "2");
+          await run(from, to, invType, "1", mod);
+          await run(from, to, invType, "2", mod);
+        } else if (mod.modifiedFrom && mod.modifiedTo && mod.modifiedFrom < mod.modifiedTo) {
+          for (const [modifiedFrom, modifiedTo] of halves(mod.modifiedFrom, mod.modifiedTo)) await run(from, to, invType, businessType, { modifiedFrom, modifiedTo });
         } else if (from < to) {
-          const mid = addDays(from, Math.floor(daysBetween(from, to) / 2));
-          await run(from, mid, invType, businessType);
-          await run(addDays(mid, 1), to, invType, businessType);
+          for (const [a, b] of halves(from, to)) await run(a, b, invType, businessType, mod);
         } else {
           e.message = `NAT online query ${invType}/${businessType} on ${from} has ${e.total} rows, over the online limit of ${e.limit} — use exportInvoices for it`;
           throw e;
         }
       }
     };
-    await run(opts.from, opts.to, opts.invType, opts.businessType ?? "0");
+    await run(opts.from, opts.to, opts.invType, opts.businessType ?? "0", { modifiedFrom: opts.modifiedFrom, modifiedTo: opts.modifiedTo });
     return [...out.values()];
+  }
+
+  /**
+   * Incremental sync: every invoice whose 最後異動時間 (`processDate`) falls on a Taipei day
+   * in [modifiedFrom, modifiedTo], whatever its invoice date. That covers late uploads, voids
+   * and 註銷 of older invoices, which an invoice-date window misses. One request per modified
+   * day, because a wide 最後異動日期 range is slow (see InvoiceFilters). `invoiceFrom`
+   * defaults to two years before `modifiedFrom`; `invoiceTo` to `modifiedTo`.
+   */
+  async queryModifiedInvoices(opts: {
+    ban: string;
+    modifiedFrom: string;
+    modifiedTo: string;
+    invType: InvType;
+    invoiceFrom?: string;
+    invoiceTo?: string;
+    onSlice?: (slice: QuerySlice) => void;
+  }): Promise<NatInvoiceRow[]> {
+    const out = new Map<string, NatInvoiceRow>();
+    for (let day = opts.modifiedFrom; day <= opts.modifiedTo; day = addDays(day, 1)) {
+      const rows = await this.queryInvoices({
+        ban: opts.ban,
+        from: opts.invoiceFrom ?? addDays(opts.modifiedFrom, -730),
+        to: opts.invoiceTo ?? opts.modifiedTo,
+        invType: opts.invType,
+        modifiedFrom: day,
+        modifiedTo: day,
+        onSlice: opts.onSlice,
+      });
+      for (const row of rows) out.set(`${row.sellerId}|${row.buyerId}|${row.invoiceNumber}|${row.invoiceDate}`, row);
+    }
+    return [...out.values()];
+  }
+
+  /**
+   * How many invoices match, in one request and without reading them: the over-limit answer
+   * carries the real total, so this works past 200 rows (4,929 over seven years, seen live).
+   */
+  async countInvoices(opts: { ban: string; from: string; to: string; invType: InvType; businessType?: BusinessType } & InvoiceFilters): Promise<number> {
+    try {
+      const page = await this.queryInvoicePage({ ...opts, businessType: opts.businessType ?? "0", size: 1 });
+      return page?.totalElements ?? 0;
+    } catch (e) {
+      if (e instanceof NatOverLimitError) return e.total;
+      throw e;
+    }
+  }
+
+  /** One invoice's header and line items. Pass a row from queryInvoices (its `token` is the handle). */
+  async queryInvoiceDetail(row: Pick<NatInvoiceRow, "token">): Promise<NatInvoiceDetail> {
+    type Detail = NatInvoiceDetail & { pages?: { totalElements: number } };
+    const d = await this.apiJson<Detail>("POST", `${API}/api/btb411w/invoice/detail?page=0&size=${PAGE_SIZE}`, { token: row.token });
+    if (!d?.master) throw new Error("NAT invoice detail answered without a master record");
+    const details = d.details ?? [];
+    // Only single-page details have been seen; fail rather than return a partial item list.
+    if (d.pages && d.pages.totalElements !== details.length) throw new Error(`NAT invoice detail has ${d.pages.totalElements} line(s) but returned ${details.length}`);
+    return { master: d.master, details };
   }
 
   /**
@@ -670,6 +810,53 @@ export class NatClient {
   }
 
   // ---- 折讓單 (btb412w) — same job mechanics as invoices, allowance-dated ----
+
+  /**
+   * Online allowance query (即時): one row per allowance line with 折讓證明單日期 in
+   * [from, to]. Reads every page; an over-limit answer is split by halving the date range.
+   * Unlike invoices, a 415-row result paged normally (seen live), and there is no
+   * 最後異動日期 filter here, so compare `processDate`/`extStatus` against what you hold.
+   */
+  async queryAllowances(opts: {
+    ban: string;
+    from: string;
+    to: string;
+    invType: InvType;
+    businessType?: BusinessType;
+    status?: DocumentStatus;
+    sellerBan?: string;
+    buyerBan?: string;
+    senderBan?: string;
+  }): Promise<NatAllowanceRow[]> {
+    const out: NatAllowanceRow[] = [];
+    const run = async (from: string, to: string): Promise<void> => {
+      try {
+        const { rows } = await fetchAllPages((page) => {
+          const qs = new URLSearchParams({
+            allowanceStartDate: iso(from),
+            allowanceEndDate: iso(to, true),
+            companyBan: opts.ban,
+            queryInvType: opts.invType,
+            queryBusinessType: opts.businessType ?? "0",
+            extStatus: opts.status ?? "0",
+            showMessage: "true",
+            page: String(page),
+            size: String(PAGE_SIZE),
+          });
+          for (const k of ["sellerBan", "buyerBan", "senderBan"] as const) if (opts[k]) qs.set(k, opts[k]);
+          return this.apiJson<NatPage<NatAllowanceRow>>("GET", `${API}/api/btb412w/allowance?${qs}`);
+        }, `NAT allowance query ${opts.invType} ${from}..${to}`);
+        out.push(...rows);
+      } catch (e) {
+        if (!(e instanceof NatOverLimitError) || from >= to) throw e;
+        const mid = addDays(from, Math.floor(daysBetween(from, to) / 2));
+        await run(from, mid);
+        await run(addDays(mid, 1), to);
+      }
+    };
+    await run(opts.from, opts.to);
+    return out;
+  }
 
   /** Create a 非即時 折讓單 report job. `invType` 0=進銷/1=進/2=銷. Range ≤ 2 months. */
   createAllowanceJob(opts: { ban: string; from: string; to: string; invType: InvType; fileType?: FileType }): Promise<unknown> {

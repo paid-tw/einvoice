@@ -42,6 +42,13 @@ const rows = await c.queryInvoices({ ban, from: "2026-08-01", to: "2026-08-31", 
 // by number: search the whole bimonthly 期別 (or wider), not a few days around your own
 // record's date, which can lag MoF's invoiceDate by weeks:
 const [inv] = await c.findInvoicesByNumber({ ban, invoiceNumber: "AB12345678", from: "2026-07-01", to: "2026-08-31" });
+// incremental: everything uploaded, voided or 註銷 on these days, whatever its invoice date:
+const changed = await c.queryModifiedInvoices({ ban, modifiedFrom: "2026-12-01", modifiedTo: "2026-12-02", invType: "1" });
+const voided = changed.filter(isVoided);           // extStatus 3/4; DOCUMENT_STATUS has the labels
+// filters on any online query: status, sellerBan, buyerBan, senderBan, modifiedFrom/To
+const total = await c.countInvoices({ ban, from: "2020-01-01", to: "2026-12-31", invType: "1" }); // one request
+const { master, details } = await c.queryInvoiceDetail(changed[0]);  // header + line items
+const allowances = await c.queryAllowances({ ban, from: "2026-10-01", to: "2026-11-30", invType: "1" });
 // offline (非即時) — any size / a 期別:
 await c.createReportJob({ ban, from: "2026-07-01", to: "2026-07-31", invType: "1", fileType: "EXCEL" });
 const jobs = await c.listJobs();                   // decodes each job token (status "2" = done)
@@ -56,7 +63,12 @@ await c.close();
 Online rows are plain JSON (`invoiceNumber`, `invoiceDate` as `yyyymmdd`, `salesAmount`,
 `taxAmount`, `totalAmount`, …). **B2C rows are tax-inclusive and unsplit**
 (`salesAmount === totalAmount`, `taxAmount === 0`), so derive net and tax yourself.
-An HTTP 204 is either "no rows" or "over the 200-row limit"; only the `x-inv-alert` header
+The online query's 2-month range cap is the SPA's, not the server's; only the 200-row
+limit binds. Each row's `processDate` is its 最後異動時間, and the `modifiedFrom`/`To` filter
+selects on it, so a daily sync asks for "modified in the last few days" over a wide
+invoice window instead of re-reading months. Keep that filter to a few days: a month-wide
+one is slow and can time out. Allowance rows are one per allowance line and have no such
+filter. An HTTP 204 is either "no rows" or "over the 200-row limit"; only the `x-inv-alert` header
 tells which. `queryInvoicePage` returns `null` for no rows and throws `NatOverLimitError`
 (which carries the real total) for over-limit. Dates go out as the true UTC instants of
 Taipei days (`iso()`); `<date>T00:00:00Z` would silently cover the next day too. Login retries only captcha

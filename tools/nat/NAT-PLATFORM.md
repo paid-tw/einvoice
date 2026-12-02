@@ -90,16 +90,16 @@ from the SPA's own generated API client (`btb411wQueryInvoice`), not from UI lab
 
 | param | meaning |
 |-------|---------|
-| `invoiceDateBegin` / `invoiceDateEnd` | **required**. Range ≤ 2 months (the SPA enforces it). See the date note below |
+| `invoiceDateBegin` / `invoiceDateEnd` | **required**. The 2-month cap is the SPA's only: the server answered a 7-year range (verified 2026-12-02). Only the row limit binds. See the date note below |
 | `companyBan` | **required**. 營業人統編 |
 | `queryInvType` | 1 = 進項, 2 = 銷項, 0 = 進銷項 |
 | `queryBusinessType` | 資料類型: 0 = 全部, 1 = 有買受人統編 (B2B), 2 = 無買受人統編 (B2C). ⚠️ see below |
-| `invStatus` | 發票狀態 (0 = 全部) |
+| `invStatus` | 發票狀態 filter: 0 = 全部, 1 = 開立未確認, 2 = 開立已確認, 3 = 作廢未確認, 4 = 作廢已確認, 5 = 退回未確認, 6 = 退回已確認, 7 = 已註銷. Rows carry the same code as `extStatus` |
 | `invType` | 發票類別 (`00` = 全部) |
 | `invoiceNumberBegin` / `invoiceNumberEnd` | number range, same 字軌. **Not** `invoiceNumberStart/End` (the UI model's names: those make the query 204) |
 | `sellerBan`, `buyerBan`, `senderBan`, `cellphoneBarcode` | optional filters |
-| `modifyDateBegin` / `modifyDateEnd` | 最後異動日期 range |
-| `page`, `size`, `sort` | Spring paging. **Default size is 20.** The SPA offers 10/20/50/100/200 |
+| `modifyDateBegin` / `modifyDateEnd` | 最後異動日期 range, both or neither. See §3.1.1 |
+| `page`, `size`, `sort` | Spring paging. **Default size is 20.** The SPA offers 10/20/50/100/200. `sort=processDate,asc` and `,desc` returned the same order (2026-12-02), so sort client-side |
 | `showMessage` | `true` |
 
 **Dates: send the true UTC instants of Taipei calendar days**, as the SPA's date picker
@@ -161,7 +161,43 @@ rows come back as `5`, whether they are queried as `2` or `0`.
 9600 / 480 / 10080. A caller that needs net and tax for B2C must derive them (5%:
 `tax = total − round(total / 1.05)`).
 
-### 3.1.1 進項 vs 銷項 (queryInvType) & how to tell them apart
+**Counting without reading.** The over-limit answer carries the real total, so one request
+counts any query: a 7-year 進項 range answered `["200","4929"]` in about a second
+(`countInvoices`, verified 2026-12-02). Under the limit, read `totalElements` with `size=1`.
+
+**Filters that work** (each matched a local recount of a 245-row set, 2026-12-02):
+`invStatus`, `sellerBan`, `senderBan`, and the 最後異動日期 pair. `senderBan` is the
+uploader, a value-added centre or the seller itself. `buyerBan` and `cellphoneBarcode` are
+in the generated client but were not exercised.
+
+### 3.1.1 最後異動日期 (modifyDate): the incremental-sync filter ★ (verified 2026-12-02)
+
+Each row has `processDate`, shown in the UI as 最後異動時間. `modifyDateBegin`/`End` keep
+the rows whose `processDate` falls in the range, at Taipei-day granularity, using the same
+true-UTC instants as the invoice dates. A one-day filter returned exactly the rows whose
+`processDate` was that day (9 of 245; another day 3 of 245).
+
+- The invoice-date params stay required, but they can span years. So "everything touched
+  on day D, whatever its invoice date" is one request: a 7-year window with a one-day
+  filter. A one-month filter over that window returned an invoice dated the month before.
+  An invoice-date window misses those rows.
+- An upload sets `processDate`; a void or 註銷 moves it. On a voided row (`extStatus` 4)
+  `processDate` is later than `status1Timestamp`. So a daily poll of "modified today and
+  yesterday" sees new invoices and voids alike. Whether any other event moves it is not
+  known.
+- ⚠️ **Keep the range to a few days.** One day answers in under a second. A range of a
+  month took 23-25 s, and three requests of one to three months died after 30 s as a bare
+  `Failed to fetch` in the page (no CORS headers on the error, so the status is not
+  readable). The cause is unconfirmed; it looks like a gateway timeout. `queryModifiedInvoices`
+  asks one day per request.
+- One bound alone is 204 `BTB-BTB411W-0025-W` (區間不完整), and begin after end is 204
+  `BTB-BTB411W-0028-W`. Neither is "no data". With no invoice dates at all the answer is
+  `200 text/plain` "Parameter validation failed.".
+- Upload lag, measured on those 245 進項 rows as `processDate` minus the invoice's own
+  date and time: median 50 minutes, 98% within 24 hours, slowest 6.7 days. The law allows
+  7 days for B2B, so a sync must look back at least that far, or use this filter.
+
+### 3.1.2 進項 vs 銷項 (queryInvType) & how to tell them apart
 
 `queryInvType`: **`0` = 進銷項 (both, default)**, `1` = 進項 (we bought), `2` = 銷項 (we issued).
 A combined (`0`) export uses the **exact same M/D format** — there is **no 進/銷 flag column**.
@@ -187,7 +223,12 @@ Buttons on the result table map to SPA actions `btb411wReportCsv` / `btb411wRepo
 Online-result actions map to these endpoints (base `service-m/btb/report`, +Bearer):
 - `btb411wReportCsv` / `btb411wReportXlsx` → `/api/btb411w/report` (fileType param) — ≤200 rows.
 - `btb411wReportPdf` → `/api/btb411w/report` (PDF, ≤10 realtime).
-- `btb411wQueryInvoiceDetail` → `GET /api/btb411w/invoice/detail` — one invoice's line items.
+- `btb411wQueryInvoiceDetail` → **`POST`** `/api/btb411w/invoice/detail?page=0&size=N` with body
+  `{ "token": "<the row's token>" }` → `{ master, details, pages }` (verified 2026-12-02).
+  `master` is the header: the list row's fields plus addresses, `invalidReason`,
+  `status3Timestamp` and more (84 keys). `details` are the line items (`item`, `quantity`,
+  `unitPrice`, `amount`, `sequenceNumber`, …); `pages` is the same items as a Spring page.
+  Only single-page details have been seen. `queryInvoiceDetail` wraps it.
 - `btb411wUpdateBuyerRemark` — update 買受人註記 (≤20/call).
 
 ### 3.3 Offline / async (非即時) — for > 200 rows ★
@@ -237,7 +278,52 @@ token>" }`** → XLSX binary (filename `<ban>_IN_<ts>.xlsx`, `IN` = 進項). So:
 (The offline list only fetches on demand — job-create or an explicit 查詢 triggers the list
 GET; not on bare tab open.)
 
-## 4. Other 營業人 endpoints seen
+### 3.4 Allowance online query (btb412w) (verified 2026-12-02)
+
+`GET service-m/btb/report/api/btb412w/allowance`, same Bearer and date convention.
+Required: `allowanceStartDate`, `allowanceEndDate`, `companyBan`. Optional:
+`queryInvType` (1 進項 / 2 銷項 / 0), `queryBusinessType`, `extStatus` (the status filter
+here; same codes as §3.1, where 1/2 read 折讓未確認/折讓已確認), `allowanceStartNumber`/
+`EndNumber`, `invoiceStartNumber`/`EndNumber`, `sellerBan`, `buyerBan`, `senderBan`, paging.
+
+- **One row per allowance line**, not per allowance: 415 rows held 412 distinct
+  `allowanceNumber`s. `allowSequenceNumber` is the line; `amount`/`tax` are the line's,
+  `allowanceTotal`/`allowanceTax` the whole allowance's. Each row names its
+  `originalInvoiceNumber` and `originalInvoiceDate`.
+- A 7-year range answered, and its 415 rows **paged normally** (200 + 200 + 15). The
+  200-row refusal of the invoice screen did not occur. The message table still has
+  `BTB-BTB412W-0017-W`, so `queryAllowances` halves the date range if it ever does.
+- There is **no 最後異動日期 filter** on this screen. Rows do carry `processDate` and
+  `extStatus`, so a sync re-reads a window and compares.
+- Detail: `POST /api/btb412w/allowance/detail` with `{ token }` (from the generated
+  client; not exercised).
+
+## 4. Query mechanisms, by screen
+
+Every path below is from the SPA's generated API client (`index-*.js`, 118 operations),
+base `service-m/btb/report`. "Verified" means called live on the date given; the rest are
+listed from the client only.
+
+| screen | menu name | what it gives | key calls | state |
+|---|---|---|---|---|
+| btb411w | 發票查詢/列印/下載 | every 進項/銷項 invoice MoF holds, from any uploader | `GET /api/btb411w/invoice`, `POST …/invoice/detail`, 非即時 jobs (§3.3) | verified 2026-12-02 |
+| btb412w | 折讓單查詢/列印/下載 | 進項/銷項 allowances | `GET /api/btb412w/allowance`, `POST …/allowance/detail`, 非即時 jobs | list + jobs verified; detail not |
+| btb413w | 媒體申報檔下載(非即時) | the VAT-return media file per 期別 | `GET /api/btb413w/emf-apply`, `POST …/emf-apply/create/{M,D,P}`, `…/download/{reportType}` | not exercised |
+| btb416w | 漏上傳資料清冊 | invoices this company failed to upload (seller side) | `GET /api/btb416w/query`, `POST …/downloadReport/{reportType}` | query answered 204 no data, 2026-12-02 |
+| btb419w | 未依限或未據實上傳明細 | late or inaccurate uploads (seller side) | `GET /api/btb419w/query`, `POST …/downloadReport/{reportType}` | query answered 204 no data, 2026-12-02 |
+| btb407w / btb406w | 進項 / 銷項發票查詢與列印 | invoices sent through the platform's 交換 flow, by 寄送日期 | `GET /api/btb407w/queryInvoice` (`invDateStart/End`, `sendDateStart/End`, `sellerBan`, `invStatus` required), `GET …/queryDetail/{token}` | 407 answered 204 no data, 2026-12-02 |
+| btb409w / btb408w | 進項 / 銷項折讓證明單查詢與列印 | the same for 交換 allowances | `POST /api/btb409w/findList`, `POST …/getDetailData/{token}` | not exercised |
+| btb410w | 發票與折讓證明單明細下載 | detail export of 交換 documents | `POST /api/btb410w/mainCount`, `…/downloadCsv`, `…/downloadXls` | not exercised |
+| btb414w / btb415w | 第7條第4款 … | zero-rate (bonded-area) signing documents | `GET /api/btb414w/sellerZerotaxApply`, `GET /api/btb415w/pagePfsInvMetaData` | not exercised |
+| btb418w, 420w-422w | (not in this login's menu) | per-期別 result lists | `GET /api/btb4xxw/pageResult?period=&ban=` | not exercised |
+
+The 交換 screens (406w-410w) were empty for an account whose suppliers all upload by
+存證, which is the common case. btb411w is the one that sees everything.
+
+The `com001i/statusCodes/{zh,en}` endpoints return the **message** table (the text behind
+each `x-inv-alert` code), not the status enums. The enums live in the SPA's i18n bundle.
+
+## 4.1 Other 營業人 endpoints seen
 
 - `GET  btb/settings/api/btb002i/company/authorized` → `[{ ban, companyName, closed }]`
   (the 統編s this login may act for).
@@ -251,7 +337,10 @@ GET; not on bare tab open.)
 Playwright-based (Cloudflare): `login()` (OCR captcha, one session) → data calls via an
 in-page `fetch` with the Bearer JWT. `queryInvoices` does the online query. It reads all
 pages and splits around the 200-row limit, throwing when a single day is still over it.
-`findInvoicesByNumber` looks up by number. `exportInvoices` is the complete path: it runs
+`findInvoicesByNumber` looks up by number. `queryModifiedInvoices` is the incremental
+path (§3.1.1), `countInvoices` counts in one request, `queryInvoiceDetail` reads one
+invoice's lines, and `queryAllowances` is the online allowance list (§3.4).
+`exportInvoices` is the complete path: it runs
 a 非即時 CSV job per month, polls, downloads and parses it. One month of 銷項 measured 15,459 invoices
 in ~30 s (2026-11-27).
 

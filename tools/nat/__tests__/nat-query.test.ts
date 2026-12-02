@@ -2,7 +2,7 @@
 // Playwright page: its evaluate() answers by URL instead of running the in-browser fetch.
 // All data is fabricated.
 import { describe, expect, test } from "bun:test";
-import { NatClient, NatOverLimitError, fetchAllPages, iso, jobStartsOn, parseApiResponse, type NatPage, type QuerySlice, type RawResponse } from "../nat-client.ts";
+import { NatClient, NatOverLimitError, fetchAllPages, isVoided, iso, jobStartsOn, parseApiResponse, type NatPage, type QuerySlice, type RawResponse } from "../nat-client.ts";
 
 const BAN = "12345678";
 
@@ -197,6 +197,106 @@ describe("NatClient.queryInvoices", () => {
     expect(urls[0].searchParams.get("invoiceNumberBegin")).toBe("AB00000007");
     expect(urls[0].searchParams.get("invoiceNumberEnd")).toBe("AB00000007");
     expect(urls[0].searchParams.has("invoiceNumberStart")).toBe(false);
+  });
+});
+
+describe("NatClient query filters", () => {
+  test("sends the 最後異動日期 range as true-UTC instants, plus status and party filters", async () => {
+    const { client, urls } = fakeClient(() => json(page([row(1)], 0, 200)));
+    await client.queryInvoices({ ban: BAN, from: "2024-01-01", to: "2026-12-02", invType: "1", modifiedFrom: "2026-12-01", modifiedTo: "2026-12-01", status: "4", sellerBan: "87654321", senderBan: "11111111" });
+    const q = urls[0].searchParams;
+    expect(q.get("modifyDateBegin")).toBe("2026-11-30T16:00:00.000Z");
+    expect(q.get("modifyDateEnd")).toBe("2026-12-01T15:59:59.999Z");
+    expect(q.get("invStatus")).toBe("4");
+    expect(q.get("sellerBan")).toBe("87654321");
+    expect(q.get("senderBan")).toBe("11111111");
+    expect(q.has("buyerBan")).toBe(false);
+  });
+
+  test("one 最後異動日期 bound alone is refused before the network", () => {
+    const { client, urls } = fakeClient(() => noContent);
+    expect(() => client.queryInvoicePage({ ban: BAN, from: "2026-10-01", to: "2026-10-31", invType: "1", businessType: "0", modifiedFrom: "2026-10-01" })).toThrow(/both modifiedFrom and modifiedTo/);
+    expect(urls).toHaveLength(0);
+  });
+
+  test("an over-limit result with a 最後異動日期 range halves that range, not the invoice dates", async () => {
+    const { client, urls } = fakeClient((url) => {
+      const q = url.searchParams;
+      if (q.get("queryBusinessType") === "2") return noContent;
+      const days = [dayOf(q.get("modifyDateBegin")), dayOf(q.get("modifyDateEnd"))];
+      return days[0] === days[1] ? json(page([row(Number(days[0].slice(-2)))], 0, 200)) : overLimit(300);
+    });
+    const slices: QuerySlice[] = [];
+    const rows = await client.queryInvoices({ ban: BAN, from: "2024-01-01", to: "2026-12-02", invType: "1", modifiedFrom: "2026-12-01", modifiedTo: "2026-12-02", onSlice: (s) => slices.push(s) });
+    expect(rows.map((r) => r.invoiceNumber).sort()).toEqual(["AB00000001", "AB00000002"]);
+    expect(urls.every((u) => dayOf(u.searchParams.get("invoiceDateBegin")) === "2024-01-01")).toBe(true);
+    expect(slices.filter((s) => s.result === "rows").map((s) => s.modifiedFrom)).toEqual(["2026-12-01", "2026-12-02"]);
+  });
+
+  test("queryModifiedInvoices asks one modified day per request over a wide invoice window", async () => {
+    const { client, urls } = fakeClient((url) => json(page([row(Number(dayOf(url.searchParams.get("modifyDateBegin")).slice(-2)))], 0, 200)));
+    const rows = await client.queryModifiedInvoices({ ban: BAN, modifiedFrom: "2026-11-29", modifiedTo: "2026-12-01", invType: "1" });
+    expect(rows).toHaveLength(3);
+    expect(urls.map((u) => dayOf(u.searchParams.get("modifyDateBegin")))).toEqual(["2026-11-29", "2026-11-30", "2026-12-01"]);
+    expect(urls.every((u) => u.searchParams.get("modifyDateBegin")!.slice(0, 10) !== u.searchParams.get("modifyDateEnd")!.slice(0, 10))).toBe(true);
+    expect(dayOf(urls[0].searchParams.get("invoiceDateBegin"))).toBe("2024-11-29");
+    expect(dayOf(urls[0].searchParams.get("invoiceDateEnd"))).toBe("2026-12-01");
+  });
+
+  test("countInvoices reads the total from a page, from an over-limit answer, and 0 from no data", async () => {
+    const answers = [json(page([row(1), row(2), row(3)], 0, 1)), overLimit(4929), noContent];
+    const { client, urls } = fakeClient(() => answers.shift()!);
+    const q = { ban: BAN, from: "2020-01-01", to: "2026-12-02", invType: "1" as const };
+    expect(await client.countInvoices(q)).toBe(3);
+    expect(await client.countInvoices(q)).toBe(4929);
+    expect(await client.countInvoices(q)).toBe(0);
+    expect(urls[0].searchParams.get("size")).toBe("1");
+  });
+
+  test("isVoided is true for 作廢未確認 and 作廢已確認 only", () => {
+    expect(["1", "2", "3", "4", "5", "6", "7"].filter((extStatus) => isVoided({ extStatus }))).toEqual(["3", "4"]);
+    expect(isVoided({ extStatus: 4 })).toBe(true);
+  });
+});
+
+describe("NatClient.queryInvoiceDetail", () => {
+  test("returns the master record and line items", async () => {
+    const { client, urls } = fakeClient(() => json({ master: { invoiceNumber: "AB00000001" }, details: [{ item: "x" }, { item: "y" }], pages: { totalElements: 2 } }));
+    const d = await client.queryInvoiceDetail({ token: "t1" });
+    expect(d.master.invoiceNumber).toBe("AB00000001");
+    expect(d.details).toHaveLength(2);
+    expect(urls[0].pathname).toBe("/btb/report/api/btb411w/invoice/detail");
+  });
+
+  test("a partial item list throws", async () => {
+    const { client } = fakeClient(() => json({ master: {}, details: [{ item: "x" }], pages: { totalElements: 3 } }));
+    await expect(client.queryInvoiceDetail({ token: "t1" })).rejects.toThrow(/3 line\(s\) but returned 1/);
+  });
+});
+
+describe("NatClient.queryAllowances", () => {
+  const alw = (n: number) => ({ allowanceNumber: `ALW${n}`, allowanceDate: "20261002", extStatus: "2", token: `a${n}` });
+
+  test("reads every page past 200 rows and sends extStatus", async () => {
+    const all = Array.from({ length: 415 }, (_, i) => alw(i));
+    const { client, urls } = fakeClient((url) => json(page(all, Number(url.searchParams.get("page")), 200)));
+    const rows = await client.queryAllowances({ ban: BAN, from: "2026-10-02", to: "2026-12-02", invType: "1", status: "4" });
+    expect(rows).toHaveLength(415);
+    expect(urls).toHaveLength(3);
+    expect(urls[0].pathname).toBe("/btb/report/api/btb412w/allowance");
+    expect(urls[0].searchParams.get("allowanceStartDate")).toBe("2026-10-01T16:00:00.000Z");
+    expect(urls[0].searchParams.get("extStatus")).toBe("4");
+  });
+
+  test("the allowance screen's over-limit alert halves the date range", async () => {
+    const over: RawResponse = { status: 204, contentType: "", text: "", alert: "BTB-BTB412W-0017-W", alertParams: encodeURIComponent(JSON.stringify(["200", "300"])) };
+    const { client, urls } = fakeClient((url) => {
+      const q = url.searchParams;
+      return dayOf(q.get("allowanceStartDate")) === dayOf(q.get("allowanceEndDate")) ? json(page([alw(urls.length)], 0, 200)) : over;
+    });
+    const rows = await client.queryAllowances({ ban: BAN, from: "2026-12-01", to: "2026-12-02", invType: "1" });
+    expect(rows).toHaveLength(2);
+    expect(urls).toHaveLength(3);
   });
 });
 
