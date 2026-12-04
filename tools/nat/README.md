@@ -76,6 +76,25 @@ Taipei days (`iso()`); `<date>T00:00:00Z` would silently cover the next day too.
 misses. A credential or lock error stops at once with the platform's message
 (`NatLoginError`), because repeated bad passwords lock the account for 15 minutes.
 
+### 電子發票證明聯 PDF
+
+`downloadInvoicePdf({ ban, rows, layout })` returns the platform's own 證明聯 for rows of
+an online query: one PDF, one invoice per page. `layout` is `A4` (default), `A5`, or `A57`
+(the 5.7 cm strip with barcode and QR codes). **Only invoices with a buyer 統編 have one**:
+a B2C row fails the whole request with `NatProofUnavailableError`, so filter with
+`proofUnavailableReason(row)` first. A voided invoice's copy is marked (作廢).
+
+To file them with vouchers, export one PDF per invoice:
+
+```bash
+NAT_OP_ITEM='<your item>' bun run nat-export-proofs.ts 2026-11            # 進項, A4
+INV_TYPE=2 LAYOUT=A5 bun run nat-export-proofs.ts 2026-09 2026-10         # 銷項, A5
+```
+
+It writes `out/nat-proofs/<統編>_<IN|OUT>_<layout>/<YYYY-MM>/<發票號碼>_<yyyymmdd>.pdf`
+(`_void` appended for a voided invoice), mode 0600, one request per invoice, and skips
+files already present, so a rerun resumes. About 90 KB per invoice.
+
 ### exportInvoices — high-level bulk export
 
 `exportInvoices({ ban, from, to, invType })` returns unified `NatInvoice[]` for **any**
@@ -132,6 +151,7 @@ spare the primary account — the login/job methods are identical across account
 | `ocr.ts`, `lib/captcha.ts`, `ocr-model/` | captcha OCR (onnxruntime-web + jimp + ddddocr); `charset.json` vendored, model fetched |
 | `nat-export-history.ts` | resumable monthly 進+銷 invoice CSV export |
 | `nat-export-allowances.ts` | resumable monthly 折讓單 CSV export |
+| `nat-export-proofs.ts` | resumable 電子發票證明聯 PDF export, one file per invoice |
 | `scripts/fetch_ocr_model.sh` | download the ddddocr OCR model into `ocr-model/` (gitignored) |
 | `NAT-PLATFORM.md` | full reference (hosts, auth, btb411w/btb412w API, limits, offline job flow) |
 
