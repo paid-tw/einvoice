@@ -265,9 +265,14 @@ JSON array body (base `service-m/btb/report`, +Bearer):
 Other online-result actions:
 - `btb411wQueryInvoiceDetail` → **`POST`** `/api/btb411w/invoice/detail?page=0&size=N` with body
   `{ "token": "<the row's token>" }` → `{ master, details, pages }` (verified 2026-12-02).
-  `master` is the header: the list row's fields plus addresses, `invalidReason`,
-  `status3Timestamp` and more (84 keys). `details` are the line items (`item`, `quantity`,
-  `unitPrice`, `amount`, `sequenceNumber`, …); `pages` is the same items as a Spring page.
+  `master` is the header (84 keys): the list row's fields plus 49 more, among them
+  `randomNumber` (隨機碼), `sellerAddress`/`buyerAddress`, seller and buyer telephone,
+  e-mail and 負責人, `taxRate`, `printMark`, `donateMark`, `currency`/`exchangeRate`/
+  `originalCurrencyAmount`, `customsClearanceMark`, `zeroTaxRateReason`, `invalidReason`,
+  `rejectReason`, and the `status3`-`status6` timestamps (keys read 2026-12-04, one invoice).
+  `details` are the line items (`item`, `quantity`,
+  `unitPrice`, `amount`, `sequenceNumber`, `unit`, `remark`,
+  `relateNumber`, and `…2` variants of quantity/unitPrice/amount/unit); `pages` is the same items as a Spring page.
   Only single-page details have been seen. `queryInvoiceDetail` wraps it.
 - `btb411wUpdateBuyerRemark` — update 買受人註記 (≤20/call).
 
