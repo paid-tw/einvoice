@@ -215,14 +215,54 @@ still appear here alongside those from any other).
 ### 3.2 Download (online result actions)
 
 Buttons on the result table map to SPA actions `btb411wReportCsv` / `btb411wReportXlsx` /
-`btb411wReportPdf` / `btb411wApplyPdfReportJob`:
-- **下載CSV檔 / 下載Excel檔** — up to **200** rows.
-- **下載PDF檔 / (A5) / 電子發票證明聯(5.7)** — realtime PDF ≤ **10** rows; >10 → a batch
-  report job (≤20). `btb411wUpdateBuyerRemark` updates 買受人註記 (≤20 at a time).
+`btb411wReportPdf` / `btb411wApplyPdfReportJob`. All take the checked rows' `token`s as a
+JSON array body (base `service-m/btb/report`, +Bearer):
+- **下載CSV檔 / 下載Excel檔** — `POST /api/btb411w/report/{csv|xlsx}/{queryBan}/{count}/{queryInvType}`,
+  up to **200** rows (from the generated client; not exercised).
+- **下載PDF檔 / (A5) / 電子發票證明聯(5.7)** — §3.2.1.
+- `btb411wUpdateBuyerRemark` updates 買受人註記 (≤20 at a time).
 
-Online-result actions map to these endpoints (base `service-m/btb/report`, +Bearer):
-- `btb411wReportCsv` / `btb411wReportXlsx` → `/api/btb411w/report` (fileType param) — ≤200 rows.
-- `btb411wReportPdf` → `/api/btb411w/report` (PDF, ≤10 realtime).
+### 3.2.1 電子發票證明聯 PDF ★ (verified 2026-12-03)
+
+`POST /api/btb411w/report/pdf/{reportType}/{queryBan}/{count}/{queryInvType}`, body
+`["<row token>", …]`, `Accept: application/pdf` → the PDF, with
+`content-disposition: attachment;filename=<ban>_{IN|OUT|ALL}_<timestamp>.pdf`.
+`downloadInvoicePdf` wraps it.
+
+- `reportType` is the layout: **`A4`**, **`A5`**, or **`A57`** (the 5.7 cm receipt strip,
+  drawn on an A4 page). A4/A5 are the same form: 發票號碼, 日期, 格式 25, 買方 (名稱/統編/
+  地址), line items (品名/數量/單價/金額/備註), 總備註, 銷售額合計, 營業稅 with the
+  應稅/零稅率/免稅 tick, 總計, 總計新台幣(中文大寫), and the seller's 名稱/統編/地址 in the
+  專用章 box. No barcode. A57 adds 期別, 開立時間, 隨機碼, the Code 39 barcode and both QR
+  codes, under a 電子發票整合服務平台 heading: the platform draws them for 進項 too.
+- One invoice per page, in one file (2 rows → 2 pages, 25 → 25). A voided invoice's copy
+  reads `(作廢)` under the title.
+- `count` must equal the number of tokens: `…/5/1` with one token answered
+  `400 application/problem+json` 下載失敗 (`BTB-BTB000W-0053-E`).
+- `queryInvType` (0/1/2) only picks the filename's `ALL`/`IN`/`OUT`: the same token gave the
+  same page under all three (same size and text).
+- ⚠️ **B2C has no 證明聯 here.** A row without a buyer 統編 (`businessType` 5, `buyerId`
+  all zeros) answers **204** with `x-inv-alert: BTB-BTB411W-0018-W` and the refused
+  invoice number in `x-inv-params` (B2C發票無法由平台下載證明聯). One such row fails the
+  whole request. The SPA also refuses a row with no `status1TransactionId` but a
+  `status3TransactionId` (作廢) or `status5TransactionId` (退回): 未開立直接作廢/退回,
+  資訊不完整. Those two were not sent to the server. `proofUnavailableReason` has all three.
+- The **10-row realtime cap is the SPA's**: 11 and 25 tokens each answered one PDF. The
+  SPA sends 11-20 rows to the job below and disables the buttons past 20. The server's own
+  ceiling was not looked for.
+- PDFs are JasperReports 7.0.7 / OpenPDF output, about 90 KB for one invoice (fonts).
+- **Job path**: `POST /api/btb411w/reportJob/apply/pdf/{reportType}/{count}/{targetCompId}/{queryInvType}`
+  (⚠️ `count` comes **before** the 統編 here), same token-array body, bare `200`. List with
+  `GET /api/btb411w/reportJob/pdf` (same query string as the xlsx list, §3.3), download with
+  `POST /api/btb411w/download/2` + `{ token }`. A PDF job's decoded token differs from an
+  xlsx job's: `jobType:"2"`, `reportType:"INV_A4_PDF_REPORT"`, `queryData` (a JSON string,
+  one `{ invNo, invDate, sellerBan, buyerBan, extStatus, transactionId, … }` per invoice),
+  `filePath` once done, and no `fileType`/`dataCount`/`sellbuyType`/query dates. An 11-row
+  job read `status:"0"` right after the apply and `"2"` 5 s later, and its file had 11 pages.
+- The 折讓 screen has the same pair (`/api/btb412w/report/pdf/…`,
+  `/api/btb412w/reportJob/apply/pdf/…`), from the generated client; not exercised.
+
+Other online-result actions:
 - `btb411wQueryInvoiceDetail` → **`POST`** `/api/btb411w/invoice/detail?page=0&size=N` with body
   `{ "token": "<the row's token>" }` → `{ master, details, pages }` (verified 2026-12-02).
   `master` is the header: the list row's fields plus addresses, `invalidReason`,
@@ -306,7 +346,7 @@ listed from the client only.
 
 | screen | menu name | what it gives | key calls | state |
 |---|---|---|---|---|
-| btb411w | 發票查詢/列印/下載 | every 進項/銷項 invoice MoF holds, from any uploader | `GET /api/btb411w/invoice`, `POST …/invoice/detail`, 非即時 jobs (§3.3) | verified 2026-12-02 |
+| btb411w | 發票查詢/列印/下載 | every 進項/銷項 invoice MoF holds, from any uploader | `GET /api/btb411w/invoice`, `POST …/invoice/detail`, 證明聯 PDF (§3.2.1), 非即時 jobs (§3.3) | verified 2026-12-03 |
 | btb412w | 折讓單查詢/列印/下載 | 進項/銷項 allowances | `GET /api/btb412w/allowance`, `POST …/allowance/detail`, 非即時 jobs | list + jobs verified; detail not |
 | btb413w | 媒體申報檔下載(非即時) | the VAT-return media file per 期別 | `GET /api/btb413w/emf-apply`, `POST …/emf-apply/create/{M,D,P}`, `…/download/{reportType}` | not exercised |
 | btb416w | 漏上傳資料清冊 | invoices this company failed to upload (seller side) | `GET /api/btb416w/query`, `POST …/downloadReport/{reportType}` | query answered 204 no data, 2026-12-02 |
@@ -340,6 +380,8 @@ pages and splits around the 200-row limit, throwing when a single day is still o
 `findInvoicesByNumber` looks up by number. `queryModifiedInvoices` is the incremental
 path (§3.1.1), `countInvoices` counts in one request, `queryInvoiceDetail` reads one
 invoice's lines, and `queryAllowances` is the online allowance list (§3.4).
+`downloadInvoicePdf` fetches the 電子發票證明聯 PDF for rows of a query (§3.2.1), with
+`createInvoicePdfJob`/`listPdfJobs` for the job path.
 `exportInvoices` is the complete path: it runs
 a 非即時 CSV job per month, polls, downloads and parses it. One month of 銷項 measured 15,459 invoices
 in ~30 s (2026-11-27).

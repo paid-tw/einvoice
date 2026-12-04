@@ -8,3 +8,4 @@ out/
 *.xlsx
 # OCR model binary — fetch with scripts/fetch_ocr_model.sh (charset.json IS committed)
 ocr-model/*.onnx
+*.pdf

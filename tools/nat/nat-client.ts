@@ -9,6 +9,8 @@ const API = "https://service-m.einvoice.nat.gov.tw/btb/report";
 
 export type InvType = "0" | "1" | "2"; // 0 = 進銷項 (both), 1 = 進項 (input), 2 = 銷項 (output)
 export type FileType = "EXCEL" | "CSV";
+/** 電子發票證明聯 layout: A4, A5, or `A57`, the 5.7 cm receipt strip with barcode and QR codes (drawn on an A4 page). */
+export type ProofLayout = "A4" | "A5" | "A57";
 
 /** A decoded 非即時 job (from a list token's nested base64 `data`). */
 export interface ReportJob {
@@ -25,6 +27,13 @@ export interface ReportJob {
   sellbuyType: string; // "1" 進項 / "2" 銷項
   companyName: string;
   ban: string; // the job's own 統編 (decoded from the token) — filter downloads to your company
+  /**
+   * A 證明聯 PDF job (jobType "2") decodes differently: it has `reportType`
+   * (`INV_A4_PDF_REPORT`…) and `queryData` (a JSON string, one entry per invoice), and lacks
+   * `fileType`, `dataCount`, `sellbuyType` and the query dates.
+   */
+  reportType?: string;
+  queryData?: string;
 }
 
 /**
@@ -278,6 +287,38 @@ export type DocumentStatus = keyof typeof DOCUMENT_STATUS;
 /** Whether a row's `extStatus` is a void (作廢未確認 or 作廢已確認). */
 export const isVoided = (row: { extStatus?: unknown }): boolean => ["3", "4"].includes(String(row.extStatus));
 
+/**
+ * Why the platform cannot produce a 電子發票證明聯 for a row, or `null` when it can. These are
+ * the SPA's own pre-checks. The server enforces the B2C one (a 204 with
+ * `BTB-BTB411W-0018-W`); the other two were not exercised against it.
+ */
+export function proofUnavailableReason(row: Pick<NatInvoiceRow, "businessType" | "buyerId"> & { [field: string]: unknown }): string | null {
+  if (String(row.businessType) === "5" && /^0{8,10}$/.test(String(row.buyerId))) return "B2C發票無法由平台下載證明聯";
+  if (row.status1TransactionId == null && row.status3TransactionId != null) return "發票未開立直接作廢，資訊不完整";
+  if (row.status1TransactionId == null && row.status5TransactionId != null) return "發票未開立直接退回，資訊不完整";
+  return null;
+}
+
+/**
+ * `<number>_<yyyymmdd>.pdf`: a number recurs in a later 期別, so the date is part of the
+ * name. A voided invoice's copy reads (作廢) and gets its own name, so an invoice voided
+ * after an earlier run is fetched again instead of being skipped as already present.
+ */
+export const proofFileName = (row: Pick<NatInvoiceRow, "invoiceNumber" | "invoiceDate"> & { extStatus?: unknown }): string =>
+  `${row.invoiceNumber}_${row.invoiceDate}${isVoided(row) ? "_void" : ""}.pdf`;
+
+/** The platform answered a 證明聯 request with an alert instead of a PDF (B2C is `BTB-BTB411W-0018-W`). */
+export class NatProofUnavailableError extends Error {
+  constructor(
+    readonly alert: string,
+    /** The alert's arguments: for the B2C refusal, the invoice numbers it refused. */
+    readonly params: string[],
+  ) {
+    super(`NAT has no 證明聯 for ${params.join(", ") || "this request"} (${alert}${alert === ALERT_PROOF_B2C ? ": B2C發票無法由平台下載證明聯" : ""})`);
+    this.name = "NatProofUnavailableError";
+  }
+}
+
 /** Optional filters of the online invoice query (btb411w). */
 export interface InvoiceFilters {
   /** 發票狀態 (`invStatus`); omitted = all. */
@@ -339,6 +380,7 @@ export interface RawResponse {
 }
 
 const ALERT_NO_DATA = "INV-SELECT-0001-W";
+const ALERT_PROOF_B2C = "BTB-BTB411W-0018-W";
 // 查詢筆數上限: the same message on the invoice (411) and allowance (412) screens.
 const ALERT_OVER_LIMIT = /^BTB-BTB41[12]W-0017-W$/;
 
@@ -457,8 +499,8 @@ export class NatClient {
     return parseApiResponse<T>(method, url, r, opts);
   }
 
-  /** In-page fetch → binary (base64 across the boundary). */
-  private async apiBinary(method: "GET" | "POST", url: string, body?: unknown): Promise<Uint8Array> {
+  /** In-page fetch → binary (base64 across the boundary), with the platform's alert headers. */
+  private async apiBinaryRaw(method: "GET" | "POST", url: string, body?: unknown): Promise<{ bytes: Uint8Array; alert?: string; alertParams?: string }> {
     const r = await this.page.evaluate(
       async ({ method, url, body }) => {
         const headers: Record<string, string> = { Authorization: `Bearer ${sessionStorage.getItem("token")}`, Accept: "application/octet-stream, */*" };
@@ -469,7 +511,13 @@ export class NatClient {
         // the spread has an argument-count ceiling, both of which bite on multi-MB exports.
         let s = "";
         for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-        return { status: res.status, ct: res.headers.get("content-type") || "", b64: btoa(s) };
+        return {
+          status: res.status,
+          ct: res.headers.get("content-type") || "",
+          b64: btoa(s),
+          alert: res.headers.get("x-inv-alert") ?? undefined,
+          alertParams: res.headers.get("x-inv-params") ?? undefined,
+        };
       },
       { method, url, body },
     );
@@ -477,7 +525,14 @@ export class NatClient {
       const snip = Buffer.from(r.b64, "base64").toString("utf8").slice(0, 240);
       throw new Error(`NAT ${method} ${url} → ${r.status} (${r.ct}): ${snip}`);
     }
-    return new Uint8Array(Buffer.from(r.b64, "base64"));
+    return { bytes: new Uint8Array(Buffer.from(r.b64, "base64")), alert: r.alert, alertParams: r.alertParams };
+  }
+
+  /** In-page fetch → file bytes. An empty answer (a 204, or a bare 200) throws: it is never a file. */
+  private async apiBinary(method: "GET" | "POST", url: string, body?: unknown): Promise<Uint8Array> {
+    const r = await this.apiBinaryRaw(method, url, body);
+    if (!r.bytes.length) throw new Error(`NAT ${method} ${url} → an empty body${r.alert ? ` with alert ${r.alert}` : ""}, expected a file`);
+    return r.bytes;
   }
 
   /** 統編s this login can act for. */
@@ -693,7 +748,7 @@ export class NatClient {
    * 204 = no jobs. `processStatus` is required — without it the API answers
    * `200 text/plain "Parameter validation failed."`; `A` = all statuses (the SPA default).
    */
-  private async listReportJobs(screen: "btb411w" | "btb412w", applyFrom: string, applyTo: string): Promise<ReportJob[]> {
+  private async listReportJobs(screen: "btb411w" | "btb412w", applyFrom: string, applyTo: string, kind: "xlsx" | "pdf" = "xlsx"): Promise<ReportJob[]> {
     const { rows } = await fetchAllPages((page) => {
       const qs = new URLSearchParams({
         queryApplyDateStart: iso(applyFrom),
@@ -703,10 +758,58 @@ export class NatClient {
         page: String(page),
         size: String(PAGE_SIZE),
       });
-      return this.apiJson<NatPage<{ token: string }>>("GET", `${API}/api/${screen}/reportJob/xlsx?${qs}`);
-    }, `NAT ${screen} job list`);
+      return this.apiJson<NatPage<{ token: string }>>("GET", `${API}/api/${screen}/reportJob/${kind}?${qs}`);
+    }, `NAT ${screen} ${kind} job list`);
     // spread decoded fields first, then the raw list token last (decoded has token:null)
     return rows.map((c) => ({ ...NatClient.decodeJobToken(c.token), token: c.token }) as ReportJob);
+  }
+
+  /**
+   * 電子發票證明聯 for the given rows (from queryInvoices), as one PDF with each invoice
+   * starting a new page. Only invoices with a buyer 統編 have one: a B2C row makes the whole
+   * request fail with NatProofUnavailableError, so filter with proofUnavailableReason first.
+   * A voided invoice's copy is marked (作廢). `invType` only picks the suggested filename's
+   * IN/OUT/ALL part, which this does not return. The SPA sends at most 10 rows here and
+   * turns 11-20 into a job (createInvoicePdfJob); the server itself answered 11 (verified
+   * 2026-12-03).
+   */
+  async downloadInvoicePdf(opts: { ban: string; rows: Array<Pick<NatInvoiceRow, "token">>; layout?: ProofLayout; invType?: InvType }): Promise<Uint8Array> {
+    if (!opts.rows.length) throw new Error("NAT 證明聯 download needs at least one invoice row");
+    // {count} must equal the number of tokens: a mismatch answers 400 下載失敗.
+    const url = `${API}/api/btb411w/report/pdf/${opts.layout ?? "A4"}/${opts.ban}/${opts.rows.length}/${opts.invType ?? "0"}`;
+    const r = await this.apiBinaryRaw("POST", url, opts.rows.map((row) => row.token));
+    if (r.alert && !r.bytes.length) {
+      let params: string[] = [];
+      try {
+        params = JSON.parse(decodeURIComponent(r.alertParams ?? "[]")) as string[];
+      } catch {}
+      throw new NatProofUnavailableError(r.alert, params);
+    }
+    // Check the magic bytes, not the status: an error page would otherwise be saved as a .pdf.
+    if (new TextDecoder().decode(r.bytes.subarray(0, 5)) !== "%PDF-") {
+      throw new Error(`NAT POST ${url} → not a PDF (${r.bytes.length} bytes): ${new TextDecoder().decode(r.bytes.subarray(0, 200))}`);
+    }
+    return r.bytes;
+  }
+
+  /**
+   * Apply for a 非即時 證明聯 PDF job for the given rows (the SPA's path for 11-20 rows).
+   * Find it with listPdfJobs and fetch it with downloadJob once its status is "2".
+   */
+  createInvoicePdfJob(opts: { ban: string; rows: Array<Pick<NatInvoiceRow, "token">>; layout?: ProofLayout; invType?: InvType }): Promise<unknown> {
+    if (!opts.rows.length) throw new Error("NAT 證明聯 job needs at least one invoice row");
+    const url = `${API}/api/btb411w/reportJob/apply/pdf/${opts.layout ?? "A4"}/${opts.rows.length}/${opts.ban}/${opts.invType ?? "0"}`;
+    return this.apiJson("POST", url, opts.rows.map((row) => row.token), { allowEmpty: true });
+  }
+
+  /**
+   * List 證明聯 PDF jobs applied within [applyFrom, applyTo] (defaults: today), tokens decoded.
+   * Match your job by `applyDate` and its `queryData` invoice numbers: see ReportJob for the
+   * fields a PDF job has. An 11-row job went from status "0" to "2" within 5 s (2026-12-03).
+   */
+  async listPdfJobs(opts: { applyFrom?: string; applyTo?: string } = {}): Promise<ReportJob[]> {
+    const today = taipeiToday();
+    return this.listReportJobs("btb411w", opts.applyFrom ?? today, opts.applyTo ?? today, "pdf");
   }
 
   /** Download a completed job's file (XLSX/CSV bytes). Pass a job from listJobs(). */

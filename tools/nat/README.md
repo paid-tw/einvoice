@@ -48,6 +48,7 @@ const voided = changed.filter(isVoided);           // extStatus 3/4; DOCUMENT_ST
 // filters on any online query: status, sellerBan, buyerBan, senderBan, modifiedFrom/To
 const total = await c.countInvoices({ ban, from: "2020-01-01", to: "2026-12-31", invType: "1" }); // one request
 const { master, details } = await c.queryInvoiceDetail(changed[0]);  // header + line items
+const pdf = await c.downloadInvoicePdf({ ban, rows: [changed[0]], layout: "A4" });  // 電子發票證明聯 (A4 | A5 | A57)
 const allowances = await c.queryAllowances({ ban, from: "2026-10-01", to: "2026-11-30", invType: "1" });
 // offline (非即時) — any size / a 期別:
 await c.createReportJob({ ban, from: "2026-07-01", to: "2026-07-31", invType: "1", fileType: "EXCEL" });
@@ -126,7 +127,7 @@ spare the primary account — the login/job methods are identical across account
 
 | file | what |
 |------|------|
-| `nat-client.ts` | **NatClient** — login / online query / offline job create·list·download / `exportInvoices` + 折讓 variants + demo CLI |
+| `nat-client.ts` | **NatClient** — login / online query / 證明聯 PDF / offline job create·list·download / `exportInvoices` + 折讓 variants + demo CLI |
 | `nat-session.ts` | reusable `login()` → authenticated Playwright page + JWT (`natCreds()` reads 1Password) |
 | `ocr.ts`, `lib/captcha.ts`, `ocr-model/` | captcha OCR (onnxruntime-web + jimp + ddddocr); `charset.json` vendored, model fetched |
 | `nat-export-history.ts` | resumable monthly 進+銷 invoice CSV export |
