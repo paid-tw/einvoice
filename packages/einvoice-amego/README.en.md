@@ -61,7 +61,7 @@ Run the live lifecycle test yourself with `AMEGO_LIVE=1` (see `src/__tests__/liv
 
 ```ts
 createAmegoProvider({
-  sellerTaxId, appKey,
+  sellerUbn, appKey,
   syncTime: true,                       // sync clock vs /json/time (avoids error 15)
   retry: { maxRetries: 3, baseDelayMs: 500 }, // retry transient network failures only
 });
@@ -99,22 +99,29 @@ try {
 }
 ```
 
-Covered: `12`/`13`/`14`/`16`/`19`/`22` (account & API-access setup),
+Covered: `11`/`12`/`13`/`14`/`16`/`19`/`22` (account & API-access setup),
 `10`/`15`/`18`/`21` (transient Amego-side), `3040111`/`3040191` (number
 tracks exhausted). Notably `14` ("IP 錯誤") is guaranteed to fire when the
 Amego backend has an IP allowlist and requests come from cloud egress IPs —
 the hint tells the merchant to remove the restriction.
 
 For programmatic branching (instead of display), use the normalized `reason`
-field on `InvoiceError` (e.g. `duplicate_order` / `void_blocked_by_allowance`),
+field on `InvoiceError` (e.g. `duplicate_order` / `void_blocked_by_allowance` / `allowance_blocked_by_void` / `retry_later`),
 or look it up directly with `amegoErrorReason(rawCode)` — no need to maintain
 your own raw-code table at the call site.
+
+### Multi-tenant SaaS guide
+
+1. **Block shared sandbox credentials in production**: Because test and production share the same host, use `isAmegoSandbox(config)` to reject the public sandbox UBN `12345678` in production onboarding forms.
+2. **Read-only credential verification & auto-track balance**: Without consuming an invoice number, probe `provider.invoice.status(["AA00000000"])` (`code: 0` confirms credentials & API access; setup issues throw `AUTH` codes like `14`/`22`), then call `provider.track.all({ year, period })` with `summarizeAutoTrackRemaining(res)` to count remaining in-use auto-numbered (`category: 1`, `status: 1`) default-pool numbers (`provider.track.status()` only lists `category: 2` API-numbered tracks).
+3. **Async void status**: Right after `void()`, `cancel_date` remains `0` while `C0501` sits in `wait[]`; `query()` treats `wait[]` and void invoice types as `VOIDED`.
+4. **Allowance dates & original-invoice lookup**: `allowance()` prefers `providerOptions.allowanceDate`, then `input.date` (in `Asia/Taipei` `YYYYMMDD`), defaulting to today in Taipei; when `providerOptions.originalInvoiceDate` is omitted, it automatically fills buyer info and tax type from `invoice_query`.
 
 ## Config
 
 | Option | Required | Description |
 | --- | --- | --- |
-| `sellerTaxId` | ✅ | seller tax ID (賣方統一編號) registered with Amego |
+| `sellerUbn` | ✅ | seller tax ID (賣方統一編號) registered with Amego |
 | `appKey` | ✅ | App key used to sign requests (server-side only) |
 | `mode` | | `"TEST"` (default) or `"PRODUCTION"` |
 | `baseUrl` | | Override the API host |

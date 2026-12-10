@@ -296,6 +296,173 @@ export const TRACK_ALL_OK = {
   ],
 };
 
+/**
+ * Multi-pool track_all shape captured live (2026-12 sandbox) with default pool
+ * (`TrackApiCode: ""`), named pool (`"WYI"`), exhausted (`status: 9`), API
+ * track (`category: 2`), plus an unused leaf (`now: ""`).
+ */
+export const TRACK_ALL_MULTI_POOL_OK = {
+  code: 0,
+  msg: "",
+  data: [
+    {
+      layer: 1,
+      code: "AA",
+      start: "66447450",
+      end: "66448499",
+      total_booklet: 21,
+      data: [
+        {
+          layer: 2,
+          code: "AA",
+          start: "66447450",
+          end: "66448499",
+          total_booklet: 21,
+          data: [
+            {
+              layer: 3,
+              category: 2,
+              code: "AA",
+              start: "66447450",
+              end: "66448499",
+              now: "66448499",
+              total_booklet: 21,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 9,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AD",
+      start: "30000000",
+      end: "30009999",
+      total_booklet: 200,
+      data: [
+        {
+          layer: 2,
+          code: "AD",
+          start: "30000000",
+          end: "30009999",
+          total_booklet: 200,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AD",
+              start: "30000000",
+              end: "30009999",
+              now: "30009999",
+              total_booklet: 200,
+              remark: "",
+              TrackApiCode: "FSM",
+              source: 2,
+              status: 9,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AE",
+      start: "30000000",
+      end: "39999999",
+      total_booklet: 200000,
+      data: [
+        {
+          layer: 2,
+          code: "AE",
+          start: "30000000",
+          end: "39999999",
+          total_booklet: 200000,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AE",
+              start: "30000000",
+              end: "39999999",
+              now: "30055176",
+              total_booklet: 200000,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AF",
+      start: "00000000",
+      end: "00000099",
+      total_booklet: 2,
+      data: [
+        {
+          layer: 2,
+          code: "AF",
+          start: "00000000",
+          end: "00000099",
+          total_booklet: 2,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AF",
+              start: "00000000",
+              end: "00000099",
+              now: "",
+              total_booklet: 2,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "BV",
+      start: "88850000",
+      end: "88850599",
+      total_booklet: 12,
+      data: [
+        {
+          layer: 2,
+          code: "BV",
+          start: "88850000",
+          end: "88850599",
+          total_booklet: 12,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "BV",
+              start: "88850000",
+              end: "88850599",
+              now: "88850009",
+              total_booklet: 12,
+              remark: "",
+              TrackApiCode: "WYI",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 /** Real track_get success (allocates a 50-number booklet). data is an OBJECT. */
 export const TRACK_GET_OK = {
   code: 0,

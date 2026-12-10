@@ -1,6 +1,8 @@
 export { createAmegoProvider, AmegoProvider } from "./provider.js";
 export type { AmegoConfig, AmegoRetryOptions } from "./config.js";
-export { AMEGO_BASE_URL, AMEGO_SANDBOX } from "./config.js";
+export { AMEGO_BASE_URL, AMEGO_SANDBOX, isAmegoSandbox } from "./config.js";
+export { summarizeAutoTrackRemaining } from "./track.js";
+export type { AmegoAutoTrackLeafSummary, AmegoAutoTrackSummary } from "./track.js";
 export {
   ENDPOINTS as AMEGO_ENDPOINTS,
   TRACK_STATUS,

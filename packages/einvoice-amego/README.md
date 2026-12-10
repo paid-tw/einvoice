@@ -60,7 +60,7 @@ Amego 各端點之間刻意不一致——這個轉接器把驗證過的真實�
 
 ```ts
 createAmegoProvider({
-  sellerTaxId, appKey,
+  sellerUbn, appKey,
   syncTime: true,                       // sync clock vs /json/time (avoids error 15)
   retry: { maxRetries: 3, baseDelayMs: 500 }, // retry transient network failures only
 });
@@ -95,20 +95,27 @@ try {
 }
 ```
 
-涵蓋：`12`／`13`／`14`／`16`／`19`／`22`（帳號與串接設定）、`10`／`15`／`18`／`21`
+涵蓋：`11`／`12`／`13`／`14`／`16`／`19`／`22`（帳號與串接設定）、`10`／`15`／`18`／`21`
 （光貿端暫時性錯誤）、`3040111`／`3040191`（字軌用罄）。其中 `14`「IP 錯誤」在
 後台設有 IP 限制、而請求來自雲端（IP 不固定）時必然發生——提示會引導商家移除
 IP 限制。
 
 若要以程式分流（而非顯示），請改用 `InvoiceError` 上正規化的 `reason` 欄位
-（如 `duplicate_order`／`void_blocked_by_allowance`），或以 `amegoErrorReason(rawCode)`
+（如 `duplicate_order`／`void_blocked_by_allowance`／`allowance_blocked_by_void`／`retry_later`），或以 `amegoErrorReason(rawCode)`
 直接查表——不需要在呼叫端自行維護原始錯誤碼對照。
+
+### 多租戶 SaaS 整合指南
+
+1. **正式環境測試憑證防呆**：光貿測試與正式共用同一個主機，可用 `isAmegoSandbox(config)` 在商家設定表單儲存時攔截公開測試統編 `12345678`。
+2. **唯讀憑證驗證與字軌餘額**：不消耗發票號碼的前提下，可先呼叫 `provider.invoice.status(["AA00000000"])`（憑證與 API 權限正確會回 `code: 0`，錯誤時會直接觸發 `AUTH` 錯誤碼如 `14` / `22`），再呼叫 `provider.track.all({ year, period })` 搭配 `summarizeAutoTrackRemaining(res)` 統計當期自動配號（`category: 1`, `status: 1`）預設池剩餘張數（`provider.track.status()` 只包含 `category: 2` API 配號）。
+3. **非同步作廢狀態**：呼叫 `void()` 後，`cancel_date` 會等上傳財政部完成才寫入，期間排程會放在 `invoice_query` 的 `wait[]` 內；SDK 已將 `wait[]` 與作廢類型一併判為 `VOIDED`。
+4. **折讓日期與原發票補查**：`allowance()` 優先使用 `providerOptions.allowanceDate`，其次將 `input.date` 轉為台北時間 `YYYYMMDD`，未傳時預設台北今日；未傳 `providerOptions.originalInvoiceDate` 時會自動補查原發票並帶入買受人資訊與稅別。
 
 ## 設定
 
 | 選項 | 必填 | 說明 |
 | --- | --- | --- |
-| `sellerTaxId` | ✅ | 已在 Amego 註冊的賣方統一編號 |
+| `sellerUbn` | ✅ | 已在 Amego 註冊的賣方統一編號 |
 | `appKey` | ✅ | 用於簽署請求的 App key（僅限伺服器端） |
 | `mode` | | `"TEST"`（預設）或 `"PRODUCTION"` |
 | `baseUrl` | | 覆寫 API 主機 |
