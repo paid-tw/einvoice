@@ -486,6 +486,22 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
       Record<string, unknown>
     >;
     expect(items.map((i) => i.Tax)).toEqual([0, 0]);
+
+    // Positive taxAmount with zero taxable line weight falls back to last line
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-M4",
+      items: [
+        { description: "贈品", quantity: 1, unitPrice: 0, amount: 0 },
+        { description: "調整", quantity: 1, unitPrice: 0, amount: 0 },
+      ],
+      amount: { salesAmount: 0, taxAmount: 2, totalAmount: 2 },
+      providerOptions: { originalInvoiceDate: 20261211 },
+    });
+    items = (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+      Record<string, unknown>
+    >;
+    expect(items.map((i) => i.Tax)).toEqual([0, 2]);
   });
 });
 

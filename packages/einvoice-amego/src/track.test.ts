@@ -67,4 +67,24 @@ describe("summarizeAutoTrackRemaining", () => {
     });
     expect(summarizeAutoTrackRemaining(TRACK_ALL_OK)).toEqual({ remaining: 0, tracks: [] });
   });
+
+  it("handles leaves with missing optional fields cleanly", () => {
+    expect(
+      summarizeAutoTrackRemaining({
+        data: [{ category: 1, status: 1, start: 1, end: 50, now: null }],
+      }),
+    ).toEqual({
+      remaining: 50,
+      tracks: [
+        {
+          code: "",
+          start: "1",
+          end: "50",
+          now: "",
+          trackApiCode: "",
+          remaining: 50,
+        },
+      ],
+    });
+  });
 });
