@@ -38,14 +38,17 @@ export async function tracedFetch(
   url: string,
   init: RequestInit,
 ): Promise<Response> {
-  const { provider, debug } = ctx;
-  if (!debug) return ctx.fetch(url, init);
+  // Call the fetch unbound. `ctx.fetch(...)` would run it with `this` set to
+  // `ctx`, and runtimes that check the receiver of the global fetch (Cloudflare
+  // Workers: "Illegal invocation") reject every request made that way.
+  const { provider, debug, fetch: doFetch } = ctx;
+  if (!debug) return doFetch(url, init);
 
   const method = init.method ?? "GET";
   const start = Date.now();
   emit(debug, { provider, phase: "request", method, url });
   try {
-    const res = await ctx.fetch(url, init);
+    const res = await doFetch(url, init);
     emit(debug, {
       provider,
       phase: "response",
