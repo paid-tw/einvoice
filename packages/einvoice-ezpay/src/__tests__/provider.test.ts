@@ -506,6 +506,49 @@ describe("allowance / voidAllowance / query", () => {
     expect(res.allowanceNumber).toBe("A151015111705007");
   });
 
+  it.each([
+    // [total, items, expected ItemTaxAmt] — summaries split with splitTaxInclusive
+    [10, [10], "0"], // Math.round(10 * 0.05) alone would be 1
+    [31, [30], "1"], // alone: 2
+    [52, [50], "2"], // alone: 3
+    [105, [60, 40], "3|2"], // already adds up: unchanged
+    [63, [30, 30], "2|1"], // alone 2|2 = 4 against a summary tax of 3
+  ])("allowance ItemTaxAmt adds up to the summary tax (total %i)", async (total, amounts, want) => {
+    let p: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowance), async ({ request }) => {
+        p = parsePostData(await request.text()).params;
+        return HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            AllowanceNo: "A1",
+            InvoiceNumber: "DS1",
+            CheckCode: "X",
+          }),
+        );
+      }),
+    );
+    const salesAmount = Math.round(total / 1.05);
+    await testProvider().allowance({
+      invoiceNumber: "DS12223139",
+      allowanceId: "ORDER_1",
+      items: amounts.map((a) => ({ description: "退款", quantity: 1, unitPrice: a, amount: a })),
+      amount: { salesAmount, taxAmount: total - salesAmount, totalAmount: total },
+      providerOptions: { merchantOrderNo: "ORDER_1" },
+    });
+    expect(p?.ItemTaxAmt).toBe(want);
+    expect(Number(p?.TotalAmt)).toBe(total);
+    const itemSum = String(p?.ItemAmt)
+      .split("|")
+      .map(Number)
+      .reduce((a, b) => a + b, 0);
+    const taxSum = String(p?.ItemTaxAmt)
+      .split("|")
+      .map(Number)
+      .reduce((a, b) => a + b, 0);
+    expect(itemSum + taxSum).toBe(total);
+  });
+
   it("voidAllowance posts AllowanceNo + InvalidReason", async () => {
     let p: Record<string, string> | undefined;
     server.use(

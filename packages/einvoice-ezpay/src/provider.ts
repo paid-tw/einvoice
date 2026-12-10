@@ -349,7 +349,7 @@ export class EzpayProvider implements InvoiceProvider {
       ItemUnit: parsed.items.map((i) => i.unit ?? "個").join("|"),
       ItemPrice: parsed.items.map((i) => i.unitPrice).join("|"),
       ItemAmt: parsed.items.map((i) => i.amount).join("|"),
-      ItemTaxAmt: parsed.items.map((i) => Math.round(i.amount * taxRate)).join("|"),
+      ItemTaxAmt: allocateItemTax(parsed.items, parsed.amount.taxAmount, taxRate).join("|"),
       TotalAmt: parsed.amount.salesAmount + parsed.amount.taxAmount,
       BuyerEmail: opts.buyerEmail as string | undefined,
       Status: (opts.status as string) ?? "1", // 立即確認折讓
@@ -535,6 +535,25 @@ export const ezpayTaxType = taxTypeToCode;
 export function ezpayTaxRate(taxType: TaxType, taxRate?: number): number {
   if (taxType === "ZERO_RATED" || taxType === "TAX_FREE") return 0;
   return Math.round((taxRate ?? 0.05) * 100);
+}
+
+/**
+ * Per-line 稅額 for `allowance_issue`'s `ItemTaxAmt`, summing to the
+ * allowance's `taxAmount`. Each line is rounded on its own first; whatever
+ * the rounding leaves over goes on the last line. Rounding each line alone
+ * can drift from the summary: a 10-TWD allowance splits into 10 + 0, but
+ * `Math.round(10 * 0.05)` is 1, which would send `ItemAmt` 10 + `ItemTaxAmt`
+ * 1 against `TotalAmt` 10.
+ */
+function allocateItemTax(
+  items: ReadonlyArray<{ amount: number }>,
+  taxAmount: number,
+  taxRate: number,
+): number[] {
+  const perLine = items.map((i) => Math.round(i.amount * taxRate));
+  const drift = taxAmount - perLine.reduce((a, b) => a + b, 0);
+  if (drift !== 0 && perLine.length > 0) perLine[perLine.length - 1]! += drift;
+  return perLine;
 }
 
 /** ezPay `CreateTime` ("YYYY-MM-DD HH:mm:ss", Asia/Taipei) → Date. */
