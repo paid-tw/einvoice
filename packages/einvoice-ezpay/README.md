@@ -57,6 +57,23 @@ const result = await invoices.issue({ /* IssueInvoiceInput */ });
 
 輸入會先經共用 schema 驗證，失敗丟出 `InvoiceError`（code `VALIDATION`）。ezPay 僅支援 TWD —— 非 TWD 的 `currency` 在送出前即被拒（`UNSUPPORTED`）。
 
+### 品項金額：B2B 給未稅、B2C 給含稅
+
+ezPay 手冊規定 `invoice_issue` 的 `ItemPrice`／`ItemAmt`：**B2B（有買方統編）填未稅金額，B2C 填含稅金額**。
+本轉接器會把 `items[].unitPrice`／`items[].amount` **原樣送出，不會依 `priceMode` 換算**，
+所以開 B2B 發票時請自行把品項換成未稅（`amount.salesAmount`／`taxAmount`／`totalAmount` 不受影響，照常填寫）：
+
+```ts
+// B2B：1,050 元含稅 → 品項給未稅 1,000
+await invoices.issue({
+  // ...
+  buyer: { ubn: "12345678", name: "範例股份有限公司" },
+  items: [{ description: "服務費", quantity: 1, unitPrice: 1000, amount: 1000 }],
+  amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+  priceMode: "TAX_EXCLUSIVE",
+});
+```
+
 ## 觸發開立 / 觸發折讓（兩階段，ezPay 特有）
 
 除了即時開立之外，ezPay 還支援先保留發票／折讓，之後再觸發。這些功能無法對應到統一介面，
