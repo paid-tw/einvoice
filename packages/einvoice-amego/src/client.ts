@@ -216,9 +216,12 @@ export function mapAmegoErrorCode(rawCode: number | string): InvoiceErrorCode {
   if (code === 3050141) return InvoiceErrorCode.CONFLICT; // 已存在折讓單
   if (code >= 3050121 && code <= 3050123) return InvoiceErrorCode.CONFLICT; // 開立中/已作廢/已註銷
   if (code === 3050126 || code === 3050131) return InvoiceErrorCode.CONFLICT; // 超過修改期限 / 等待排程
-  // g0401 original-invoice / allowance-number state conflicts (開立中 / 已作廢 / 已註銷 / 已存在折讓)
-  if (code >= 4040152 && code <= 4040154) return InvoiceErrorCode.CONFLICT;
-  if (code >= 4040161 && code <= 4040163) return InvoiceErrorCode.CONFLICT;
+  // g0401 original-invoice / allowance-number state conflicts:
+  // 4040152 原發票開立中, 4040153 已存在開立作廢, 4040154 已註銷,
+  // 4040158 原發票有未處理的排程, 4040161 折讓開立中, 4040162 已存在作廢折讓
+  // (4040163 折讓類型錯誤 falls through to VALIDATION below).
+  if ((code >= 4040152 && code <= 4040154) || code === 4040158) return InvoiceErrorCode.CONFLICT;
+  if (code === 4040161 || code === 4040162) return InvoiceErrorCode.CONFLICT;
   // g0501 allowance-void state conflicts (折讓開立中 / 已作廢 / 超過修改期限 / 等待排程)
   if (code === 4050131 || code === 4050132 || code === 4050135 || code === 4050141)
     return InvoiceErrorCode.CONFLICT;
@@ -230,10 +233,11 @@ export function mapAmegoErrorCode(rawCode: number | string): InvoiceErrorCode {
     (code >= 31 && code <= 36) ||
     code === 3050111 || // f0501 CancelInvoiceNumber 錯誤
     code === 3050112 ||
+    code === 3050113 || // f0501 CancelReason 超過 20 字
     code === 3050124 || // 發票類型錯誤
     code === 4050112 || // g0501 data 應為陣列
     code === 4050121 || // g0501 CancelAllowanceNumber 錯誤
-    code === 4050133 // g0501 折讓類型錯誤
+    code === 4050133 // g0501 折讓類型錯誤 (4040163 falls through to g0401 VALIDATION below)
   )
     return InvoiceErrorCode.VALIDATION;
 
@@ -256,17 +260,20 @@ export function mapAmegoErrorCode(rawCode: number | string): InvoiceErrorCode {
  * the action-oriented axis next to {@link mapAmegoErrorCode}'s coarse code.
  * `undefined` when no distinct action applies.
  *
- * Live-verified against the Amego sandbox (2026-07): 3040171 duplicate
- * OrderId; 3050141 void refused because allowance history exists (even after
- * the allowance itself was voided) — the signal to fall back to an allowance;
- * 3050131 等待作廢 returned on a repeat void (idempotent-done); 3040132
- * unregistered 手機條碼 at issue time.
+ * Live-verified against the Amego sandbox (2026-07 & 2026-12):
+ * 3040171 duplicate OrderId; 3050141 void refused because allowance history
+ * exists (even after the allowance itself was voided) — the signal to fall
+ * back to an allowance; 3050131 等待作廢 / 4040158 原發票有未處理的排程
+ * (transient schedule conflicts → retry_later); 4040153 g0401 原發票已作廢
+ * (allowance_blocked_by_void, NOT already_voided); 4040146 AllowanceDate
+ * 已超過開立期限 (past_deadline); 3040132 unregistered 手機條碼 at issue time.
  */
 export function amegoErrorReason(rawCode: number | string): InvoiceErrorReason | undefined {
   const code = Number(rawCode);
   if (!Number.isFinite(code)) return undefined;
   switch (code) {
     // credential / account setup
+    case 11:
     case 12:
     case 16:
       return InvoiceErrorReason.CREDENTIALS_INVALID;
@@ -284,6 +291,7 @@ export function amegoErrorReason(rawCode: number | string): InvoiceErrorReason |
     // deadlines
     case 51: // 超過查詢期限
     case 3050126: // f0501 超過修改期限
+    case 4040146: // g0401 AllowanceDate 已超過開立期限
     case 4050135: // g0501 超過修改期限
       return InvoiceErrorReason.PAST_DEADLINE;
     // carriers
@@ -295,14 +303,20 @@ export function amegoErrorReason(rawCode: number | string): InvoiceErrorReason |
       return InvoiceErrorReason.DUPLICATE_ORDER;
     case 3050141: // f0501 已存在折讓單 — void permanently blocked
       return InvoiceErrorReason.VOID_BLOCKED_BY_ALLOWANCE;
+    case 4040153: // g0401 原發票已作廢 — allowance blocked (not idempotent success)
+      return InvoiceErrorReason.ALLOWANCE_BLOCKED_BY_VOID;
     case 3050122: // f0501 發票已作廢
-    case 3050131: // f0501 等待作廢 (repeat void while scheduled)
-    case 4040153: // g0401 原發票已作廢
     case 4050132: // g0501 折讓單已作廢
       return InvoiceErrorReason.ALREADY_VOIDED;
     case 4040161: // g0401 折讓單開立中
-    case 4040163: // g0401 折讓單已存在
       return InvoiceErrorReason.DUPLICATE_ALLOWANCE;
+    case 3050121: // f0501 發票開立中
+    case 3050131: // f0501 等待 開立/作廢/註銷
+    case 4040152: // g0401 原發票開立中
+    case 4040158: // g0401 原發票有未處理的排程
+    case 4050131: // g0501 折讓開立中
+    case 4050141: // g0501 等待排程
+      return InvoiceErrorReason.RETRY_LATER;
   }
   return undefined;
 }

@@ -382,3 +382,19 @@ export const ERR_CUSTOM_INVOICEDATE = {
   msg: "第1筆 發票號碼AA00000010 InvoiceDate 錯誤",
   data: [],
 };
+export const ERR_VOID_REASON_TOO_LONG = {
+  code: 3050113,
+  msg: "第1筆 CancelReason 超過 20 字",
+};
+export const ERR_VOID_PENDING = {
+  code: 3050131,
+  msg: "AE30055175 等待作廢",
+};
+export const ERR_ALLOWANCE_ON_VOIDED = {
+  code: 4040153,
+  msg: "AD30000007 已存在開立作廢",
+};
+export const ERR_ALLOWANCE_PENDING_SCHEDULE = {
+  code: 4040158,
+  msg: "AE30055175 原發票有未處理的排程",
+};

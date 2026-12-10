@@ -35,8 +35,10 @@ export type InvoiceErrorCode = (typeof InvoiceErrorCode)[keyof typeof InvoiceErr
  * Each value implies a concrete consumer action:
  * - `duplicate_order` — the invoice already exists: query-and-adopt it.
  * - `void_blocked_by_allowance` — fall back to issuing an allowance.
+ * - `allowance_blocked_by_void` — original invoice is already voided; cannot issue allowance.
  * - `already_voided` — treat as idempotent success.
  * - `duplicate_allowance` — the allowance already exists: adopt / skip.
+ * - `retry_later` — transient upstream state conflict (e.g. pending schedule); retry later or query status.
  * - `past_deadline` — cannot be automated; hand to a human.
  * - `carrier_not_registered` — retry the issue without the carrier.
  * - `rate_limited` — back off and retry later.
@@ -48,8 +50,10 @@ export type InvoiceErrorCode = (typeof InvoiceErrorCode)[keyof typeof InvoiceErr
 export const InvoiceErrorReason = {
   DUPLICATE_ORDER: "duplicate_order",
   VOID_BLOCKED_BY_ALLOWANCE: "void_blocked_by_allowance",
+  ALLOWANCE_BLOCKED_BY_VOID: "allowance_blocked_by_void",
   ALREADY_VOIDED: "already_voided",
   DUPLICATE_ALLOWANCE: "duplicate_allowance",
+  RETRY_LATER: "retry_later",
   PAST_DEADLINE: "past_deadline",
   CARRIER_NOT_REGISTERED: "carrier_not_registered",
   RATE_LIMITED: "rate_limited",
