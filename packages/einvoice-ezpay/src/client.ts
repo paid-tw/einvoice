@@ -262,7 +262,8 @@ export function mapEzpayError(code: string, message?: string): InvoiceErrorCode 
  *
  * Live-verified against cinv (2026-07): LIB10003 duplicate MerchantOrderNo;
  * LIB10007 void refused while allowance history exists; LIB10005 repeat void;
- * LIB10014 24h re-void rate limit; KEY10002 wrong HashKey/IV.
+ * LIB10014 24h re-void rate limit; KEY10002 wrong HashKey/IV. LIB10009 (void
+ * before the invoice is uploaded) follows the manual, not a live run.
  */
 export function ezpayErrorReason(code: string): InvoiceErrorReason | undefined {
   switch (code) {
@@ -285,6 +286,11 @@ export function ezpayErrorReason(code: string): InvoiceErrorReason | undefined {
       return InvoiceErrorReason.VOID_BLOCKED_BY_ALLOWANCE;
     case "LIB10008":
       return InvoiceErrorReason.PAST_DEADLINE;
+    // 發票已開立，但未上傳至財政部，無法作廢 — the same void goes through once
+    // ezPay has uploaded the invoice. From the manual only: cinv uploads at
+    // issue time, so this cannot be reproduced on the test host.
+    case "LIB10009":
+      return InvoiceErrorReason.RETRY_LATER;
     case "LIB10014":
       return InvoiceErrorReason.RATE_LIMITED;
     // Shared by the 手機條碼/愛心碼 check endpoints: the supplied code is not

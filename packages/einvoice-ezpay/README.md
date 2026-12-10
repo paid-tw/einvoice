@@ -126,8 +126,11 @@ try {
 不同主機、不同商店註冊，提示會一併指出。
 
 若要以程式分流（而非顯示），請改用 `InvoiceError` 上正規化的 `reason` 欄位
-（如 `duplicate_order`／`void_blocked_by_allowance`），或以 `ezpayErrorReason(rawCode)`
+（如 `duplicate_order`／`void_blocked_by_allowance`／`retry_later`），或以 `ezpayErrorReason(rawCode)`
 直接查表——不需要在呼叫端自行維護原始錯誤碼對照。
+
+`retry_later` 目前對應 `LIB10009`（發票已開立但尚未上傳至財政部，無法作廢）：等 ezPay
+上傳完成後，同一個作廢請求即可成功，呼叫端應排入稍後重試，而不是當成需要人工處理的衝突。
 
 ## 字軌管理（`provider.track`，ezPay 特有）
 
