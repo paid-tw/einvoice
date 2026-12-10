@@ -27,6 +27,7 @@ interface StoredInvoice {
   input: IssueInvoiceInput;
   result: IssueInvoiceResult;
   status: InvoiceStatus;
+  activeAllowances: Set<string>;
 }
 
 /** What a default MockProvider declares — everything. */
@@ -78,7 +79,7 @@ export class MockProvider implements InvoiceProvider {
   private seq: number;
   private readonly invoices = new Map<string, StoredInvoice>();
   private readonly byOrderId = new Map<string, string>();
-  private readonly allowances = new Set<string>();
+  private readonly allowances = new Map<string, string>();
   private allowanceSeq = 0;
   private queuedFailure?: InvoiceError;
 
@@ -147,7 +148,12 @@ export class MockProvider implements InvoiceProvider {
       status: InvoiceStatus.ISSUED,
       raw: { mock: true, input: parsed },
     };
-    this.invoices.set(invoiceNumber, { input: parsed, result, status: InvoiceStatus.ISSUED });
+    this.invoices.set(invoiceNumber, {
+      input: parsed,
+      result,
+      status: InvoiceStatus.ISSUED,
+      activeAllowances: new Set(),
+    });
     this.byOrderId.set(parsed.orderId, invoiceNumber);
     return result;
   }
@@ -164,6 +170,9 @@ export class MockProvider implements InvoiceProvider {
       });
     }
     if (stored.status === InvoiceStatus.ALLOWANCE) {
+      // Once all active allowances are voided, status returns to ISSUED (matching
+      // ECPay/ezReceipt; note that real Amego/ezPay still block void after
+      // allowance history).
       throw new InvoiceError("Invoice has an allowance and cannot be voided", {
         provider: this.name,
         code: InvoiceErrorCode.CONFLICT,
@@ -188,9 +197,10 @@ export class MockProvider implements InvoiceProvider {
         code: InvoiceErrorCode.CONFLICT,
       });
     }
-    stored.status = InvoiceStatus.ALLOWANCE;
     const allowanceNumber = `AL${String(++this.allowanceSeq).padStart(8, "0")}`;
-    this.allowances.add(allowanceNumber);
+    stored.activeAllowances.add(allowanceNumber);
+    stored.status = InvoiceStatus.ALLOWANCE;
+    this.allowances.set(allowanceNumber, parsed.invoiceNumber);
     return {
       allowanceNumber,
       invoiceNumber: parsed.invoiceNumber,
@@ -203,13 +213,21 @@ export class MockProvider implements InvoiceProvider {
   async voidAllowance(input: VoidAllowanceInput): Promise<VoidAllowanceResult> {
     this.checkFailure();
     const parsed = parseInput(voidAllowanceInputSchema, input, this.name);
-    if (!this.allowances.has(parsed.allowanceNumber)) {
+    const invoiceNumber = this.allowances.get(parsed.allowanceNumber);
+    if (!invoiceNumber || invoiceNumber !== parsed.invoiceNumber) {
       throw new InvoiceError("Allowance not found", {
         provider: this.name,
         code: InvoiceErrorCode.NOT_FOUND,
       });
     }
     this.allowances.delete(parsed.allowanceNumber);
+    const stored = this.invoices.get(invoiceNumber);
+    if (stored) {
+      stored.activeAllowances.delete(parsed.allowanceNumber);
+      if (stored.activeAllowances.size === 0 && stored.status === InvoiceStatus.ALLOWANCE) {
+        stored.status = InvoiceStatus.ISSUED;
+      }
+    }
     return { allowanceNumber: parsed.allowanceNumber, raw: { mock: true } };
   }
 

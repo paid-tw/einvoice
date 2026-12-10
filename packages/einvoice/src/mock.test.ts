@@ -108,6 +108,38 @@ describe("MockProvider", () => {
       allowanceNumber: allowance.allowanceNumber,
     });
     expect(cancel.allowanceNumber).toBe(allowance.allowanceNumber);
+    expect((await provider.query({ invoiceNumber })).status).toBe("ISSUED");
+    const voided = await provider.void({ invoiceNumber, reason: "退款" });
+    expect(voided.status).toBe("VOIDED");
+  });
+
+  it("keeps ALLOWANCE status until the last active allowance is voided", async () => {
+    const provider = new MockProvider();
+    const { invoiceNumber } = await provider.issue(sampleInput());
+    const a1 = await provider.allowance({
+      invoiceNumber,
+      allowanceId: "ALW-1",
+      items: [{ description: "部分退款 1", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: composeTaxExclusive(100),
+    });
+    const a2 = await provider.allowance({
+      invoiceNumber,
+      allowanceId: "ALW-2",
+      items: [{ description: "部分退款 2", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: composeTaxExclusive(100),
+    });
+
+    await provider.voidAllowance({ invoiceNumber, allowanceNumber: a1.allowanceNumber });
+    expect((await provider.query({ invoiceNumber })).status).toBe("ALLOWANCE");
+    await expect(provider.void({ invoiceNumber, reason: "退款" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      reason: "void_blocked_by_allowance",
+    });
+
+    await provider.voidAllowance({ invoiceNumber, allowanceNumber: a2.allowanceNumber });
+    expect((await provider.query({ invoiceNumber })).status).toBe("ISSUED");
+    const voided = await provider.void({ invoiceNumber, reason: "退款" });
+    expect(voided.status).toBe("VOIDED");
   });
 
   it("rejects an allowance against an unknown invoice", async () => {
