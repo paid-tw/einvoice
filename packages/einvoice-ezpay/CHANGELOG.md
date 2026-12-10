@@ -1,5 +1,22 @@
 # @paid-tw/einvoice-ezpay
 
+## 0.6.1
+
+### Patch Changes
+
+- 4c0a1a2: `allowance()` now sends a non-negative per-line `ItemTaxAmt` that adds up to the
+  input's `amount.taxAmount`. Each line used to be rounded on its own
+  (`Math.round(amount * taxRate)`), which drifts from the summary on small or
+  split amounts: a 10-TWD allowance (10 + 0) went out as `ItemAmt` 10 +
+  `ItemTaxAmt` 1 against `TotalAmt` 10. It now uses largest-remainder (Hamilton)
+  allocation weighted by taxable line amount so every line stays `>= 0` and sums
+  to `amount.taxAmount`. A caller-supplied `providerOptions.extra.ItemTaxAmt` still
+  overrides it.
+- Updated dependencies [e99ff7d]
+- Updated dependencies [811397c]
+- Updated dependencies [d3f48e9]
+  - @paid-tw/einvoice@0.6.0
+
 ## 0.6.0
 
 ### Minor Changes

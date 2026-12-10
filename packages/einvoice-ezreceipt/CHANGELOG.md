@@ -1,5 +1,14 @@
 # @paid-tw/einvoice-ezreceipt
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [e99ff7d]
+- Updated dependencies [811397c]
+- Updated dependencies [d3f48e9]
+  - @paid-tw/einvoice@0.6.0
+
 ## 0.2.3
 
 ### Patch Changes
