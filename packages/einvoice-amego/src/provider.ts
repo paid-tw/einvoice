@@ -155,16 +155,28 @@ export class AmegoProvider implements InvoiceProvider {
   async allowance(input: AllowanceInput): Promise<AllowanceResult> {
     const parsed = parseInput(allowanceInputSchema, input, "amego");
     const opts = (parsed.providerOptions ?? {}) as Record<string, unknown>;
-    const taxRate = typeof opts.taxRate === "number" ? opts.taxRate : 0.05;
 
     // Original invoice date (YYYYMMDD) is required by Amego; accept it via
-    // providerOptions, otherwise resolve it from invoice_query.
+    // providerOptions, otherwise resolve date/buyer/taxType from invoice_query.
+    const resolved =
+      opts.originalInvoiceDate !== undefined
+        ? undefined
+        : await this.resolveOriginalInvoice(parsed.invoiceNumber);
     const originalDate =
-      (opts.originalInvoiceDate as number | string | undefined) ??
-      (await this.resolveInvoiceDate(parsed.invoiceNumber));
-    const allowanceDate = (opts.allowanceDate as number | string) ?? originalDate;
+      (opts.originalInvoiceDate as number | string | undefined) ?? resolved!.invoiceDate;
+    const allowanceDate =
+      (opts.allowanceDate as number | string | undefined) ?? toTaipeiYmd(parsed.date ?? new Date());
 
-    const buyer = (opts.buyer as Buyer | undefined) ?? {};
+    const buyer = (opts.buyer as Buyer | undefined) ?? resolved?.buyer ?? {};
+    const fallbackTaxType = (opts.taxType as TaxType | undefined) ?? resolved?.taxType ?? "TAXABLE";
+    const resolvedItems = parsed.items.map((item) => ({
+      item,
+      taxType: resolveItemTaxType(item, fallbackTaxType),
+    }));
+    const lineTaxes = allocateAmegoLineTax(
+      resolvedItems.map((entry) => ({ amount: entry.item.amount, taxType: entry.taxType })),
+      parsed.amount.taxAmount,
+    );
 
     // g0401 takes an ARRAY; amounts are tax-EXCLUSIVE with a per-line Tax.
     const data = [
@@ -175,19 +187,16 @@ export class AmegoProvider implements InvoiceProvider {
         BuyerIdentifier: buyer.ubn ?? "0000000000",
         BuyerName: buyer.name ?? "消費者",
         BuyerEmailAddress: buyer.email,
-        ProductItem: parsed.items.map((item) => {
-          const tt = resolveItemTaxType(item, "TAXABLE");
-          return {
-            OriginalInvoiceNumber: parsed.invoiceNumber,
-            OriginalInvoiceDate: originalDate,
-            OriginalDescription: item.description,
-            Quantity: item.quantity,
-            UnitPrice: item.unitPrice,
-            Amount: item.amount,
-            Tax: amegoLineTax(item.amount, tt, taxRate),
-            TaxType: tt,
-          };
-        }),
+        ProductItem: resolvedItems.map(({ item, taxType }, idx) => ({
+          OriginalInvoiceNumber: parsed.invoiceNumber,
+          OriginalInvoiceDate: originalDate,
+          OriginalDescription: item.description,
+          Quantity: item.quantity,
+          UnitPrice: item.unitPrice,
+          Amount: item.amount,
+          Tax: lineTaxes[idx]!,
+          TaxType: taxType,
+        })),
         TaxAmount: parsed.amount.taxAmount,
         TotalAmount: parsed.amount.salesAmount, // 未稅 合計
         ...(opts.extra as Record<string, unknown> | undefined),
@@ -236,14 +245,7 @@ export class AmegoProvider implements InvoiceProvider {
         taxAmount: Number(d.tax_amount ?? 0),
         totalAmount: Number(d.total_amount ?? 0),
       },
-      buyer: {
-        name: d.buyer_name ? String(d.buyer_name) : undefined,
-        ubn:
-          d.buyer_identifier && d.buyer_identifier !== "0000000000"
-            ? String(d.buyer_identifier)
-            : undefined,
-        email: d.buyer_email_address ? String(d.buyer_email_address) : undefined,
-      },
+      buyer: extractBuyer(d),
       items: Array.isArray(d.product_item)
         ? (d.product_item as Array<Record<string, unknown>>).map((it) => ({
             description: String(it.description ?? ""),
@@ -259,14 +261,22 @@ export class AmegoProvider implements InvoiceProvider {
     };
   }
 
-  /** Fetch an invoice's 開立日期 (YYYYMMDD) — used to fill allowance fields. */
-  private async resolveInvoiceDate(invoiceNumber: string): Promise<number> {
+  /** Fetch an invoice's date, buyer, and tax type — used to fill allowance fields. */
+  private async resolveOriginalInvoice(invoiceNumber: string): Promise<{
+    invoiceDate: number;
+    buyer: Buyer;
+    taxType?: TaxType;
+  }> {
     const res = await amegoRequest(this.config, ENDPOINTS.invoiceQuery, {
       type: "invoice",
       invoice_number: invoiceNumber,
     });
     const d = (res.data ?? {}) as Record<string, unknown>;
-    return Number(d.invoice_date ?? 0);
+    return {
+      invoiceDate: Number(d.invoice_date ?? 0),
+      buyer: extractBuyer(d),
+      taxType: fromAmegoTaxType(d.tax_type),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -572,8 +582,56 @@ function resolveItemTaxType(item: InvoiceItem, fallback: TaxType): AmegoProductT
   return 1; // TAXABLE / SPECIAL → 應稅 line
 }
 
-function amegoLineTax(amount: number, taxType: AmegoProductTaxType, rate: number): number {
-  return taxType === 1 ? Math.round(amount * rate) : 0;
+/**
+ * Allocate per-line integer `Tax` for g0401 so lines sum to `taxAmount` with
+ * every line `>= 0` (Hamilton largest-remainder allocation by taxable amount).
+ */
+function allocateAmegoLineTax(
+  items: ReadonlyArray<{ amount: number; taxType: AmegoProductTaxType }>,
+  taxAmount: number,
+): number[] {
+  if (taxAmount <= 0) return items.map(() => 0);
+
+  const weights = items.map((i) => (i.taxType === 1 ? Math.max(0, i.amount) : 0));
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  if (totalWeight === 0) {
+    const out = items.map(() => 0);
+    if (out.length > 0) out[out.length - 1] = taxAmount;
+    return out;
+  }
+
+  const shares = weights.map((w, idx) => {
+    const exact = (taxAmount * w) / totalWeight;
+    const floor = Math.floor(exact);
+    return { idx, floor, frac: exact - floor };
+  });
+  const perLine = shares.map((s) => s.floor);
+  const remainder = taxAmount - perLine.reduce((a, b) => a + b, 0);
+  const byFrac = [...shares].sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+  for (let i = 0; i < remainder; i++) {
+    perLine[byFrac[i]!.idx]! += 1;
+  }
+  return perLine;
+}
+
+function extractBuyer(d: Record<string, unknown>): Buyer {
+  return {
+    name: d.buyer_name ? String(d.buyer_name) : undefined,
+    ubn:
+      d.buyer_identifier && d.buyer_identifier !== "0000000000"
+        ? String(d.buyer_identifier)
+        : undefined,
+    email: d.buyer_email_address ? String(d.buyer_email_address) : undefined,
+  };
+}
+
+/** Format a Date as numeric YYYYMMDD in Asia/Taipei (UTC+8). */
+function toTaipeiYmd(date: Date): number {
+  const t = new Date(date.getTime() + 8 * 3600_000);
+  const y = t.getUTCFullYear();
+  const m = String(t.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(t.getUTCDate()).padStart(2, "0");
+  return Number(`${y}${m}${d}`);
 }
 
 function carrierFields(carrier?: Carrier): Record<string, unknown> {

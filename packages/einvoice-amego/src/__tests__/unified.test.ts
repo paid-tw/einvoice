@@ -326,14 +326,18 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
     expect(res.allowanceNumber).toBe("ALW-1");
   });
 
-  it("auto-resolves the original invoice date via invoice_query when not provided", async () => {
+  it("auto-resolves original invoice date, B2B buyer, and defaults AllowanceDate to Taipei today", async () => {
     let queried = false;
+    let body: ReturnType<typeof parseBody> | undefined;
     server.use(
       http.post(`${BASE}/json/invoice_query`, () => {
         queried = true;
         return HttpResponse.json(INVOICE_QUERY_OK);
       }),
-      http.post(`${BASE}/json/g0401`, () => HttpResponse.json(ALLOWANCE_OK)),
+      http.post(`${BASE}/json/g0401`, async ({ request }) => {
+        body = parseBody(await request.text());
+        return HttpResponse.json(ALLOWANCE_OK);
+      }),
     );
     await testProvider().allowance({
       invoiceNumber: "AA26513024",
@@ -342,6 +346,146 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
       amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
     });
     expect(queried).toBe(true);
+    const rec = (body!.data as unknown as Array<Record<string, unknown>>)[0]!;
+    expect(rec.BuyerIdentifier).toBe("28080623");
+    expect(rec.BuyerName).toBe("光貿科技有限公司");
+    // AllowanceDate defaults to Asia/Taipei today, NOT originalInvoiceDate (20260617).
+    const taipeiNow = new Date(Date.now() + 8 * 3600_000);
+    const expectedToday = Number(
+      `${taipeiNow.getUTCFullYear()}${String(taipeiNow.getUTCMonth() + 1).padStart(2, "0")}${String(taipeiNow.getUTCDate()).padStart(2, "0")}`,
+    );
+    expect(rec.AllowanceDate).toBe(expectedToday);
+    const item = (rec.ProductItem as Array<Record<string, unknown>>)[0]!;
+    expect(item.OriginalInvoiceDate).toBe(20260617);
+  });
+
+  it("uses input.date converted to Asia/Taipei YYYYMMDD for AllowanceDate", async () => {
+    let body: ReturnType<typeof parseBody> | undefined;
+    server.use(
+      http.post(`${BASE}/json/g0401`, async ({ request }) => {
+        body = parseBody(await request.text());
+        return HttpResponse.json(ALLOWANCE_OK);
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-DATE",
+      items: [{ description: "退款", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+      date: new Date("2026-12-10T20:00:00Z"), // 2026-12-11 04:00 in Asia/Taipei
+      providerOptions: { originalInvoiceDate: 20261101 },
+    });
+    const rec = (body!.data as unknown as Array<Record<string, unknown>>)[0]!;
+    expect(rec.AllowanceDate).toBe(20261211);
+  });
+
+  it("inherits TAX_FREE from resolved original invoice or providerOptions.taxType", async () => {
+    let body: ReturnType<typeof parseBody> | undefined;
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () =>
+        HttpResponse.json({
+          code: 0,
+          data: {
+            ...INVOICE_QUERY_OK.data,
+            buyer_identifier: "0000000000",
+            buyer_name: "消費者",
+            tax_type: 3,
+          },
+        }),
+      ),
+      http.post(`${BASE}/json/g0401`, async ({ request }) => {
+        body = parseBody(await request.text());
+        return HttpResponse.json(ALLOWANCE_OK);
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-FREE-1",
+      items: [{ description: "免稅品", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
+    });
+    let item = (
+      (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+        Record<string, unknown>
+      >
+    )[0]!;
+    expect(item.TaxType).toBe(3);
+    expect(item.Tax).toBe(0);
+
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-FREE-2",
+      items: [{ description: "免稅品", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
+      providerOptions: { originalInvoiceDate: 20261211, taxType: "TAX_FREE" },
+    });
+    item = (
+      (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+        Record<string, unknown>
+      >
+    )[0]!;
+    expect(item.TaxType).toBe(3);
+    expect(item.Tax).toBe(0);
+  });
+
+  it("allocates per-line Tax cleanly for multi-line, mixed-tax, and zero-tax allowances", async () => {
+    let body: ReturnType<typeof parseBody> | undefined;
+    server.use(
+      http.post(`${BASE}/json/g0401`, async ({ request }) => {
+        body = parseBody(await request.text());
+        return HttpResponse.json(ALLOWANCE_OK);
+      }),
+    );
+
+    // 4 x 10 TWD with taxAmount 2 → [1, 1, 0, 0]
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-M1",
+      items: [10, 10, 10, 10].map((a) => ({
+        description: "品項",
+        quantity: 1,
+        unitPrice: a,
+        amount: a,
+      })),
+      amount: { salesAmount: 40, taxAmount: 2, totalAmount: 42 },
+      providerOptions: { originalInvoiceDate: 20261211 },
+    });
+    let items = (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+      Record<string, unknown>
+    >;
+    expect(items.map((i) => i.Tax)).toEqual([1, 1, 0, 0]);
+
+    // Mixed taxable + tax-free → [5, 0]
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-M2",
+      items: [
+        { description: "應稅", quantity: 1, unitPrice: 100, amount: 100, taxType: "TAXABLE" },
+        { description: "免稅", quantity: 1, unitPrice: 100, amount: 100, taxType: "TAX_FREE" },
+      ],
+      amount: { salesAmount: 200, taxAmount: 5, totalAmount: 205 },
+      providerOptions: { originalInvoiceDate: 20261211 },
+    });
+    items = (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+      Record<string, unknown>
+    >;
+    expect(items.map((i) => i.Tax)).toEqual([5, 0]);
+
+    // Zero tax → [0, 0]
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-M3",
+      items: [
+        { description: "A", quantity: 1, unitPrice: 500, amount: 500 },
+        { description: "B", quantity: 1, unitPrice: 500, amount: 500 },
+      ],
+      amount: { salesAmount: 1000, taxAmount: 0, totalAmount: 1000 },
+      providerOptions: { originalInvoiceDate: 20261211 },
+    });
+    items = (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+      Record<string, unknown>
+    >;
+    expect(items.map((i) => i.Tax)).toEqual([0, 0]);
   });
 });
 
