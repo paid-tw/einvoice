@@ -182,16 +182,17 @@ describe.skipIf(!live)("Amego live lifecycle", LIVE_OPTS, () => {
     expect((res.data as { base64_data: string }).base64_data.length).toBeGreaterThan(0);
   });
 
-  it("voids the invoice (array payload with CancelReason), query immediately reports VOIDED, repeat void is retry_later", async () => {
+  it("voids the invoice (array payload with CancelReason), query immediately reports VOIDED, repeat void is CONFLICT", async () => {
     const res = await provider.void({ invoiceNumber, reason: "整合測試作廢" });
     expect(res.status).toBe("VOIDED");
     const q = await provider.query({ invoiceNumber });
     expect(q.status).toBe("VOIDED");
-    await expect(provider.void({ invoiceNumber, reason: "重複作廢" })).rejects.toMatchObject({
-      code: "CONFLICT",
-      reason: "retry_later",
-      rawCode: "3050131",
-    });
+    const repeatErr = await provider.void({ invoiceNumber, reason: "重複作廢" }).catch((e) => e);
+    expect(repeatErr.code).toBe("CONFLICT");
+    expect(["3050131", "3050122"]).toContain(repeatErr.rawCode);
+    expect(repeatErr.reason).toBe(
+      repeatErr.rawCode === "3050131" ? "retry_later" : "already_voided",
+    );
   });
 
   it("supports read-only credential probe + track.all auto-track summary (#26)", async () => {

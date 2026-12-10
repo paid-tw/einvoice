@@ -159,11 +159,11 @@ export class AmegoProvider implements InvoiceProvider {
     // Original invoice date (YYYYMMDD) is required by Amego; accept it via
     // providerOptions, otherwise resolve date/buyer/taxType from invoice_query.
     const resolved =
-      opts.originalInvoiceDate !== undefined
+      opts.originalInvoiceDate != null
         ? undefined
         : await this.resolveOriginalInvoice(parsed.invoiceNumber);
     const originalDate =
-      (opts.originalInvoiceDate as number | string | undefined) ?? resolved!.invoiceDate;
+      (opts.originalInvoiceDate as number | string | null | undefined) ?? resolved!.invoiceDate;
     const allowanceDate =
       (opts.allowanceDate as number | string | undefined) ?? toTaipeiYmd(parsed.date ?? new Date());
 

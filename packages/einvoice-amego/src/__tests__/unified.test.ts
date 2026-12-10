@@ -359,6 +359,33 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
     expect(item.OriginalInvoiceDate).toBe(20260617);
   });
 
+  it("treats originalInvoiceDate: null as absent and still resolves from invoice_query", async () => {
+    let queried = false;
+    let body: ReturnType<typeof parseBody> | undefined;
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () => {
+        queried = true;
+        return HttpResponse.json(INVOICE_QUERY_OK);
+      }),
+      http.post(`${BASE}/json/g0401`, async ({ request }) => {
+        body = parseBody(await request.text());
+        return HttpResponse.json(ALLOWANCE_OK);
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-NULL-DATE",
+      items: [{ description: "退款", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+      providerOptions: { originalInvoiceDate: null },
+    });
+    expect(queried).toBe(true);
+    const rec = (body!.data as unknown as Array<Record<string, unknown>>)[0]!;
+    expect(rec.BuyerIdentifier).toBe("28080623");
+    const item = (rec.ProductItem as Array<Record<string, unknown>>)[0]!;
+    expect(item.OriginalInvoiceDate).toBe(20260617);
+  });
+
   it("uses input.date converted to Asia/Taipei YYYYMMDD for AllowanceDate", async () => {
     let body: ReturnType<typeof parseBody> | undefined;
     server.use(
