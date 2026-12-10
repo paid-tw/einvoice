@@ -63,6 +63,36 @@ export const INVOICE_QUERY_OK = {
   },
 };
 
+/** Real invoice_query right after f0501 void: cancel_date is still 0 while C0501 sits in wait[]. */
+export const INVOICE_QUERY_PENDING_VOID = {
+  code: 0,
+  msg: "",
+  data: {
+    ...INVOICE_QUERY_OK.data,
+    invoice_number: "AE30055175",
+    invoice_type: "C0401",
+    invoice_status: 1,
+    cancel_date: 0,
+    wait: [{ invoice_type: "C0501", create_date: 1796938919 }],
+    allowance: [],
+  },
+};
+
+/** Real invoice_query after void upload completes: invoice_type is C0501 and cancel_date is populated. */
+export const INVOICE_QUERY_VOIDED = {
+  code: 0,
+  msg: "",
+  data: {
+    ...INVOICE_QUERY_OK.data,
+    invoice_number: "AD30000007",
+    invoice_type: "C0501",
+    invoice_status: 99,
+    cancel_date: 1793469301,
+    wait: [],
+    allowance: [],
+  },
+};
+
 export const INVOICE_STATUS_OK = {
   code: 0,
   msg: "",
@@ -266,6 +296,173 @@ export const TRACK_ALL_OK = {
   ],
 };
 
+/**
+ * Multi-pool track_all shape captured live (2026-12 sandbox) with default pool
+ * (`TrackApiCode: ""`), named pool (`"WYI"`), exhausted (`status: 9`), API
+ * track (`category: 2`), plus an unused leaf (`now: ""`).
+ */
+export const TRACK_ALL_MULTI_POOL_OK = {
+  code: 0,
+  msg: "",
+  data: [
+    {
+      layer: 1,
+      code: "AA",
+      start: "66447450",
+      end: "66448499",
+      total_booklet: 21,
+      data: [
+        {
+          layer: 2,
+          code: "AA",
+          start: "66447450",
+          end: "66448499",
+          total_booklet: 21,
+          data: [
+            {
+              layer: 3,
+              category: 2,
+              code: "AA",
+              start: "66447450",
+              end: "66448499",
+              now: "66448499",
+              total_booklet: 21,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 9,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AD",
+      start: "30000000",
+      end: "30009999",
+      total_booklet: 200,
+      data: [
+        {
+          layer: 2,
+          code: "AD",
+          start: "30000000",
+          end: "30009999",
+          total_booklet: 200,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AD",
+              start: "30000000",
+              end: "30009999",
+              now: "30009999",
+              total_booklet: 200,
+              remark: "",
+              TrackApiCode: "FSM",
+              source: 2,
+              status: 9,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AE",
+      start: "30000000",
+      end: "39999999",
+      total_booklet: 200000,
+      data: [
+        {
+          layer: 2,
+          code: "AE",
+          start: "30000000",
+          end: "39999999",
+          total_booklet: 200000,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AE",
+              start: "30000000",
+              end: "39999999",
+              now: "30055176",
+              total_booklet: 200000,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "AF",
+      start: "00000000",
+      end: "00000099",
+      total_booklet: 2,
+      data: [
+        {
+          layer: 2,
+          code: "AF",
+          start: "00000000",
+          end: "00000099",
+          total_booklet: 2,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "AF",
+              start: "00000000",
+              end: "00000099",
+              now: "",
+              total_booklet: 2,
+              remark: "",
+              TrackApiCode: "",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      layer: 1,
+      code: "BV",
+      start: "88850000",
+      end: "88850599",
+      total_booklet: 12,
+      data: [
+        {
+          layer: 2,
+          code: "BV",
+          start: "88850000",
+          end: "88850599",
+          total_booklet: 12,
+          data: [
+            {
+              layer: 3,
+              category: 1,
+              code: "BV",
+              start: "88850000",
+              end: "88850599",
+              now: "88850009",
+              total_booklet: 12,
+              remark: "",
+              TrackApiCode: "WYI",
+              source: 2,
+              status: 1,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 /** Real track_get success (allocates a 50-number booklet). data is an OBJECT. */
 export const TRACK_GET_OK = {
   code: 0,
@@ -381,4 +578,20 @@ export const ERR_CUSTOM_INVOICEDATE = {
   code: 99,
   msg: "第1筆 發票號碼AA00000010 InvoiceDate 錯誤",
   data: [],
+};
+export const ERR_VOID_REASON_TOO_LONG = {
+  code: 3050113,
+  msg: "第1筆 CancelReason 超過 20 字",
+};
+export const ERR_VOID_PENDING = {
+  code: 3050131,
+  msg: "AE30055175 等待作廢",
+};
+export const ERR_ALLOWANCE_ON_VOIDED = {
+  code: 4040153,
+  msg: "AD30000007 已存在開立作廢",
+};
+export const ERR_ALLOWANCE_PENDING_SCHEDULE = {
+  code: 4040158,
+  msg: "AE30055175 原發票有未處理的排程",
 };

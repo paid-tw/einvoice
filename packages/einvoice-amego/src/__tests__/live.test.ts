@@ -1,6 +1,17 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AMEGO_SANDBOX } from "../config.js";
+import { AMEGO_SANDBOX, isAmegoSandbox } from "../config.js";
 import { createAmegoProvider } from "../provider.js";
+import { summarizeAutoTrackRemaining } from "../track.js";
+
+function taipeiTodayInfo() {
+  const t = new Date(Date.now() + 8 * 3600_000);
+  const year = t.getUTCFullYear();
+  const month = t.getUTCMonth() + 1;
+  const day = t.getUTCDate();
+  const ymd = `${year}${String(month).padStart(2, "0")}${String(day).padStart(2, "0")}`;
+  const period = Math.floor((month - 1) / 2) as 0 | 1 | 2 | 3 | 4 | 5;
+  return { year, period, ymd };
+}
 
 /**
  * Live lifecycle test against the real Amego sandbox. Skipped unless AMEGO_LIVE=1
@@ -171,9 +182,73 @@ describe.skipIf(!live)("Amego live lifecycle", LIVE_OPTS, () => {
     expect((res.data as { base64_data: string }).base64_data.length).toBeGreaterThan(0);
   });
 
-  it("voids the invoice (array payload, no CancelReason)", async () => {
+  it("voids the invoice (array payload with CancelReason), query immediately reports VOIDED, repeat void is CONFLICT", async () => {
     const res = await provider.void({ invoiceNumber, reason: "整合測試作廢" });
     expect(res.status).toBe("VOIDED");
+    const q = await provider.query({ invoiceNumber });
+    expect(q.status).toBe("VOIDED");
+    const repeatErr = await provider.void({ invoiceNumber, reason: "重複作廢" }).catch((e) => e);
+    expect(repeatErr.code).toBe("CONFLICT");
+    expect(["3050131", "3050122"]).toContain(repeatErr.rawCode);
+    expect(repeatErr.reason).toBe(
+      repeatErr.rawCode === "3050131" ? "retry_later" : "already_voided",
+    );
+  });
+
+  it("supports read-only credential probe + track.all auto-track summary (#26)", async () => {
+    expect(isAmegoSandbox(AMEGO_SANDBOX)).toBe(true);
+    const probe = await provider.invoice.status(["AA00000000"]);
+    expect(probe.code).toBe(0);
+    const { year, period } = taipeiTodayInfo();
+    const trackAll = await provider.track.all({ year, period });
+    const summary = summarizeAutoTrackRemaining(trackAll);
+    expect(summary.remaining).toBeGreaterThanOrEqual(0);
+  });
+
+  it("issues B2B invoice and opens allowance without providerOptions (auto-resolves buyer & Taipei date, #24)", async () => {
+    const b2b = await provider.issue({
+      orderId: `IB2B_${Date.now()}`,
+      buyer: { ubn: "28080623", name: "光貿科技有限公司" },
+      items: [{ description: "B2B折讓測試", quantity: 1, unitPrice: 105, amount: 105 }],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+      taxType: "TAXABLE",
+      priceMode: "TAX_INCLUSIVE",
+    });
+    const alw = await provider.allowance({
+      invoiceNumber: b2b.invoiceNumber,
+      allowanceId: `ALWB${Date.now()}`.slice(0, 16),
+      items: [{ description: "B2B折讓測試", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+    });
+    expect(alw.invoiceNumber).toBe(b2b.invoiceNumber);
+    expect(alw.totalAmount).toBe(105);
+  });
+
+  it("issues TAX_FREE invoice and opens allowance without providerOptions (auto-resolves taxType 3, #24)", async () => {
+    const free = await provider.issue({
+      orderId: `IFREE_${Date.now()}`,
+      buyer: {},
+      items: [
+        {
+          description: "免稅折讓測試",
+          quantity: 1,
+          unitPrice: 100,
+          amount: 100,
+          taxType: "TAX_FREE",
+        },
+      ],
+      amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
+      taxType: "TAX_FREE",
+      priceMode: "TAX_INCLUSIVE",
+    });
+    const alw = await provider.allowance({
+      invoiceNumber: free.invoiceNumber,
+      allowanceId: `ALWF${Date.now()}`.slice(0, 16),
+      items: [{ description: "免稅折讓測試", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
+    });
+    expect(alw.invoiceNumber).toBe(free.invoiceNumber);
+    expect(alw.totalAmount).toBe(100);
   });
 });
 
@@ -294,12 +369,23 @@ describe.skipIf(!live)("Amego live — server rejects invalid values", LIVE_OPTS
     const empty = await provider.raw("/json/f0501", [{ CancelInvoiceNumber: "" }]).catch((e) => e);
     expect(empty.rawCode).toBe("3050111");
     expect(empty.code).toBe("VALIDATION");
+    const longReason = await provider
+      .raw("/json/f0501", [
+        {
+          CancelInvoiceNumber: "ZZ00000000",
+          CancelReason: "一二三四五六七八九十一二三四五六七八九十一",
+        },
+      ])
+      .catch((e) => e);
+    expect(longReason.rawCode).toBe("3050113");
+    expect(longReason.code).toBe("VALIDATION");
   });
 
   it("g0401 (open allowance) rejects bad fields with 4040xxx (string codes)", async () => {
+    const { ymd } = taipeiTodayInfo();
     const item = {
       OriginalInvoiceNumber: "AA26513024",
-      OriginalInvoiceDate: 20260617,
+      OriginalInvoiceDate: ymd,
       OriginalDescription: "商品",
       Quantity: 1,
       UnitPrice: "100",
@@ -309,7 +395,7 @@ describe.skipIf(!live)("Amego live — server rejects invalid values", LIVE_OPTS
     };
     const rec = (o: Record<string, unknown> = {}) => ({
       AllowanceNumber: `GA${Date.now()}`,
-      AllowanceDate: "20260617",
+      AllowanceDate: ymd,
       AllowanceType: "2",
       BuyerIdentifier: "0000000000",
       BuyerName: "消費者",

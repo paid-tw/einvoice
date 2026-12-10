@@ -82,6 +82,7 @@ describe("InvoiceError.reason", () => {
   it("keeps the reason values stable (consumers persist/branch on them)", () => {
     expect(Object.values(InvoiceErrorReason).sort()).toEqual([
       "account_suspended",
+      "allowance_blocked_by_void",
       "already_voided",
       "carrier_not_registered",
       "contract_expired",
@@ -92,6 +93,7 @@ describe("InvoiceError.reason", () => {
       "not_enrolled",
       "past_deadline",
       "rate_limited",
+      "retry_later",
       "stale_timestamp",
       "void_blocked_by_allowance",
     ]);

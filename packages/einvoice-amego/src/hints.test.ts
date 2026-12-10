@@ -15,6 +15,7 @@ describe("amegoErrorHint", () => {
     expect(amegoErrorHint("14")).toContain("IP 限制");
     expect(amegoErrorHint("22")).toContain("API 介接");
     expect(amegoErrorHint("16")).toContain("App Key");
+    expect(amegoErrorHint("11")).toContain("統一編號");
     expect(amegoErrorHint("12")).toContain("統一編號");
     expect(amegoErrorHint("19")).toContain("停權");
     expect(amegoErrorHint("13")).toContain("尚未啟用");

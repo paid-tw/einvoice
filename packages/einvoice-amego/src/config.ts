@@ -51,6 +51,14 @@ export const AMEGO_SANDBOX = {
   appKey: "sHeq7t8G1wiQvhAuIM27",
 } as const;
 
+/**
+ * Return `true` when `config` uses Amego's public shared sandbox UBN (`12345678`).
+ * Useful in multi-tenant production forms to reject accidentally pasted test credentials.
+ */
+export function isAmegoSandbox(config: Pick<AmegoConfig, "sellerUbn">): boolean {
+  return config.sellerUbn.trim() === AMEGO_SANDBOX.sellerUbn;
+}
+
 export function resolveBaseUrl(config: AmegoConfig): string {
   return config.baseUrl ?? AMEGO_BASE_URL;
 }

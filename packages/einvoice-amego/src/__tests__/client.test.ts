@@ -98,4 +98,70 @@ describe("time sync (opt-in)", () => {
     // Server time fixture is fixed; the request should use it (offset applied).
     expect(sentTime).toBe(String(TIME_OK.timestamp));
   });
+
+  it("clears timeOffsetCache and retries once on code 15 when syncTime is enabled (without retry option)", async () => {
+    let timeCalls = 0;
+    let voidCalls = 0;
+    const sentTimes: string[] = [];
+    server.use(
+      http.get(`${BASE}/json/time`, () => {
+        timeCalls++;
+        return HttpResponse.json({
+          ...TIME_OK,
+          timestamp: timeCalls === 1 ? 1000 : 2000,
+        });
+      }),
+      http.post(`${BASE}/json/f0501`, async ({ request }) => {
+        voidCalls++;
+        sentTimes.push(parseBody(await request.text()).time ?? "");
+        if (voidCalls === 1) return HttpResponse.json({ code: 15, msg: "Time 錯誤" });
+        return HttpResponse.json({ code: 0 });
+      }),
+    );
+
+    const provider = createAmegoProvider({ ...cfg, syncTime: true });
+    await expect(provider.void({ invoiceNumber: "AA1", reason: "x" })).resolves.toMatchObject({
+      status: "VOIDED",
+    });
+    expect(timeCalls).toBe(2);
+    expect(voidCalls).toBe(2);
+    expect(sentTimes[0]).not.toBe(sentTimes[1]);
+  });
+
+  it("stops after 1 resync attempt if code 15 persists", async () => {
+    let timeCalls = 0;
+    let voidCalls = 0;
+    server.use(
+      http.get(`${BASE}/json/time`, () => {
+        timeCalls++;
+        return HttpResponse.json(TIME_OK);
+      }),
+      http.post(`${BASE}/json/f0501`, () => {
+        voidCalls++;
+        return HttpResponse.json({ code: 15, msg: "Time 錯誤" });
+      }),
+    );
+
+    const provider = createAmegoProvider({ ...cfg, syncTime: true });
+    const err = await provider.void({ invoiceNumber: "AA1", reason: "x" }).catch((e) => e);
+    expect(err.rawCode).toBe("15");
+    expect(err.code).toBe("AUTH");
+    expect(timeCalls).toBe(2);
+    expect(voidCalls).toBe(2);
+  });
+
+  it("does not retry code 15 when syncTime is disabled", async () => {
+    let voidCalls = 0;
+    server.use(
+      http.post(`${BASE}/json/f0501`, () => {
+        voidCalls++;
+        return HttpResponse.json({ code: 15, msg: "Time 錯誤" });
+      }),
+    );
+
+    const provider = createAmegoProvider(cfg);
+    const err = await provider.void({ invoiceNumber: "AA1", reason: "x" }).catch((e) => e);
+    expect(err.rawCode).toBe("15");
+    expect(voidCalls).toBe(1);
+  });
 });

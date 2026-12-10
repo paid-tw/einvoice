@@ -195,6 +195,7 @@ export class MockProvider implements InvoiceProvider {
       throw new InvoiceError("Cannot credit a voided invoice", {
         provider: this.name,
         code: InvoiceErrorCode.CONFLICT,
+        reason: InvoiceErrorReason.ALLOWANCE_BLOCKED_BY_VOID,
       });
     }
     const allowanceNumber = `AL${String(++this.allowanceSeq).padStart(8, "0")}`;

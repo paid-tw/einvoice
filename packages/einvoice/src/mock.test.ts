@@ -182,7 +182,7 @@ describe("MockProvider", () => {
     expect(ok.status).toBe("ISSUED");
   });
 
-  it("rejects an allowance against a voided invoice with CONFLICT", async () => {
+  it("rejects an allowance against a voided invoice with CONFLICT / allowance_blocked_by_void", async () => {
     const provider = new MockProvider();
     const { invoiceNumber } = await provider.issue(sampleInput());
     await provider.void({ invoiceNumber, reason: "退款" });
@@ -193,7 +193,7 @@ describe("MockProvider", () => {
         items: [{ description: "退款", quantity: 1, unitPrice: 1000, amount: 1000 }],
         amount: composeTaxExclusive(1000),
       }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ code: "CONFLICT", reason: "allowance_blocked_by_void" });
   });
 
   it("rejects voiding an unknown allowance with NOT_FOUND", async () => {

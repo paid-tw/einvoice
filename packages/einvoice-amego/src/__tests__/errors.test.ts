@@ -25,6 +25,7 @@ describe("mapAmegoErrorCode (from info_detail?mid=71)", () => {
     [3040111, "NUMBER_EXHAUSTED"], // 字軌不足
     [3040171, "CONFLICT"], // OrderId 重複
     [3050111, "VALIDATION"], // f0501 CancelInvoiceNumber 錯誤
+    [3050113, "VALIDATION"], // f0501 CancelReason 超過 20 字
     [3050124, "VALIDATION"], // 發票類型錯誤
     [3050122, "CONFLICT"], // 發票已作廢
     [3050126, "CONFLICT"], // 已超過修改期限
@@ -48,7 +49,9 @@ describe("mapAmegoErrorCode (from info_detail?mid=71)", () => {
     ["4040139", "VALIDATION"], // Tax 必須為整數
     [4040152, "CONFLICT"], // 原發票開立中
     [4040156, "NOT_FOUND"], // 原發票不存在
+    [4040158, "CONFLICT"], // 原發票有未處理的排程
     [4040161, "CONFLICT"], // 已存在折讓開立
+    [4040163, "VALIDATION"], // 折讓類型錯誤
     [4040171, "VALIDATION"], // 折讓金額大於原發票
     [32, "VALIDATION"], // invoice_print order_id 不可為空
     [34, "VALIDATION"], // type 查詢類型錯誤
@@ -86,12 +89,14 @@ describe("mapAmegoErrorCode (from info_detail?mid=71)", () => {
 
   // Audit: every documented g0401 (開立折讓) error code is categorized.
   it("categorizes the full g0401 error-code family", () => {
-    const conflict = [4040152, 4040153, 4040154, 4040161, 4040162, 4040163];
+    const conflict = [4040152, 4040153, 4040154, 4040158, 4040161, 4040162];
     const notFound = [4040156];
     const all = [
       4040112,
       ...range(4040121, 4040142),
+      4040146,
       ...range(4040151, 4040156),
+      4040158,
       ...range(4040161, 4040163),
       4040171,
       4040173,
@@ -220,6 +225,7 @@ describe("error propagation", () => {
 describe("amegoErrorReason (action-oriented axis)", () => {
   it.each([
     // credential / account setup
+    [11, "credentials_invalid"], // invoice(統編)不可為空
     [12, "credentials_invalid"], // 統編錯誤
     [16, "credentials_invalid"], // 簽名驗證錯誤
     [13, "not_enrolled"], // status 未啟用
@@ -231,30 +237,39 @@ describe("amegoErrorReason (action-oriented axis)", () => {
     // deadlines
     [51, "past_deadline"], // 超過查詢期限
     [3050126, "past_deadline"], // f0501 超過修改期限
+    [4040146, "past_deadline"], // g0401 AllowanceDate 已超過開立期限
     [4050135, "past_deadline"], // g0501 超過修改期限
     // carriers
     [3040132, "carrier_not_registered"], // 載具號碼不存在 (issue-time, verified live)
     [9000113, "carrier_not_registered"], // 手機條碼不存在 (barcode endpoint)
-    // idempotency / state (all verified live 2026-07)
+    // idempotency / state (all verified live 2026-07 & 2026-12)
     [3040171, "duplicate_order"], // OrderId 重複 → query-and-adopt
     [3050141, "void_blocked_by_allowance"], // 已存在折讓單 → fall back to allowance
+    [4040153, "allowance_blocked_by_void"], // g0401 原發票已作廢 → cannot credit voided invoice
     [3050122, "already_voided"], // 發票已作廢
-    [3050131, "already_voided"], // 等待作廢 (repeat void while scheduled)
-    [4040153, "already_voided"], // g0401 原發票已作廢
     [4050132, "already_voided"], // g0501 折讓單已作廢
     [4040161, "duplicate_allowance"], // 折讓單開立中
-    [4040163, "duplicate_allowance"], // 折讓單已存在
+    [3050121, "retry_later"], // f0501 發票開立中
+    [3050131, "retry_later"], // f0501 等待 開立/作廢/註銷
+    [4040152, "retry_later"], // g0401 原發票開立中
+    [4040158, "retry_later"], // g0401 原發票有未處理的排程
+    [4050131, "retry_later"], // g0501 折讓開立中
+    [4050141, "retry_later"], // g0501 等待排程
   ])("maps %s → %s", (code, expected) => {
     expect(amegoErrorReason(code)).toBe(expected);
   });
 
   it("coerces the string codes returned by f0501/g0401/g0501", () => {
     expect(amegoErrorReason("3050141")).toBe("void_blocked_by_allowance");
-    expect(amegoErrorReason("4040163")).toBe("duplicate_allowance");
+    expect(amegoErrorReason("4040153")).toBe("allowance_blocked_by_void");
+    expect(amegoErrorReason("4040158")).toBe("retry_later");
+    expect(amegoErrorReason("4040161")).toBe("duplicate_allowance");
   });
 
   it("returns undefined for plain validation/system codes and non-numeric input", () => {
     expect(amegoErrorReason(3040174)).toBeUndefined(); // SalesAmount 計算錯誤
+    expect(amegoErrorReason(4040162)).toBeUndefined(); // 已存在作廢折讓
+    expect(amegoErrorReason(4040163)).toBeUndefined(); // 折讓類型錯誤
     expect(amegoErrorReason(10)).toBeUndefined(); // 系統停機維護
     expect(amegoErrorReason(3040111)).toBeUndefined(); // 字軌不足 — code NUMBER_EXHAUSTED covers it
     expect(amegoErrorReason("not-a-code")).toBeUndefined();

@@ -1,6 +1,8 @@
 export { createAmegoProvider, AmegoProvider } from "./provider.js";
 export type { AmegoConfig, AmegoRetryOptions } from "./config.js";
-export { AMEGO_BASE_URL, AMEGO_SANDBOX } from "./config.js";
+export { AMEGO_BASE_URL, AMEGO_SANDBOX, isAmegoSandbox } from "./config.js";
+export { summarizeAutoTrackRemaining } from "./track.js";
+export type { AmegoAutoTrackLeafSummary, AmegoAutoTrackSummary } from "./track.js";
 export {
   ENDPOINTS as AMEGO_ENDPOINTS,
   TRACK_STATUS,
@@ -23,16 +25,19 @@ export {
   amegoIssuePayloadSchema,
   amegoCustomIssuePayloadSchema,
   amegoProductItemSchema,
+  amegoVoidPayloadSchema,
   amegoAllowancePayloadSchema,
   amegoAllowanceItemSchema,
   assertValidIssuePayload,
   assertValidCustomIssuePayload,
+  assertValidVoidPayload,
   assertValidAllowancePayload,
   isValidUbn,
 } from "./validation.js";
 export type {
   AmegoIssuePayload,
   AmegoCustomIssuePayload,
+  AmegoVoidPayload,
   AmegoAllowancePayload,
 } from "./validation.js";
 export { computeAmegoAmounts, amegoTaxType } from "./amounts.js";

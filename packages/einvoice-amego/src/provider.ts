@@ -40,6 +40,7 @@ import {
   assertValidAllowancePayload,
   assertValidCustomIssuePayload,
   assertValidIssuePayload,
+  assertValidVoidPayload,
   isValidUbn,
 } from "./validation.js";
 
@@ -137,10 +138,13 @@ export class AmegoProvider implements InvoiceProvider {
 
   async void(input: VoidInvoiceInput): Promise<VoidInvoiceResult> {
     const parsed = parseInput(voidInvoiceInputSchema, input, "amego");
-    // f0501 takes an ARRAY of { CancelInvoiceNumber }.
-    const res = await amegoRequest(this.config, ENDPOINTS.void, [
-      { CancelInvoiceNumber: parsed.invoiceNumber },
-    ]);
+    const record = {
+      CancelInvoiceNumber: parsed.invoiceNumber,
+      CancelReason: parsed.reason,
+    };
+    if (this.config.validatePayload !== false) assertValidVoidPayload(record);
+    // f0501 takes an ARRAY of { CancelInvoiceNumber, CancelReason }.
+    const res = await amegoRequest(this.config, ENDPOINTS.void, [record]);
     return {
       invoiceNumber: parsed.invoiceNumber,
       status: InvoiceStatus.VOIDED,
@@ -151,16 +155,28 @@ export class AmegoProvider implements InvoiceProvider {
   async allowance(input: AllowanceInput): Promise<AllowanceResult> {
     const parsed = parseInput(allowanceInputSchema, input, "amego");
     const opts = (parsed.providerOptions ?? {}) as Record<string, unknown>;
-    const taxRate = typeof opts.taxRate === "number" ? opts.taxRate : 0.05;
 
     // Original invoice date (YYYYMMDD) is required by Amego; accept it via
-    // providerOptions, otherwise resolve it from invoice_query.
+    // providerOptions, otherwise resolve date/buyer/taxType from invoice_query.
+    const resolved =
+      opts.originalInvoiceDate != null
+        ? undefined
+        : await this.resolveOriginalInvoice(parsed.invoiceNumber);
     const originalDate =
-      (opts.originalInvoiceDate as number | string | undefined) ??
-      (await this.resolveInvoiceDate(parsed.invoiceNumber));
-    const allowanceDate = (opts.allowanceDate as number | string) ?? originalDate;
+      (opts.originalInvoiceDate as number | string | null | undefined) ?? resolved!.invoiceDate;
+    const allowanceDate =
+      (opts.allowanceDate as number | string | undefined) ?? toTaipeiYmd(parsed.date ?? new Date());
 
-    const buyer = (opts.buyer as Buyer | undefined) ?? {};
+    const buyer = (opts.buyer as Buyer | undefined) ?? resolved?.buyer ?? {};
+    const fallbackTaxType = (opts.taxType as TaxType | undefined) ?? resolved?.taxType ?? "TAXABLE";
+    const resolvedItems = parsed.items.map((item) => ({
+      item,
+      taxType: resolveItemTaxType(item, fallbackTaxType),
+    }));
+    const lineTaxes = allocateAmegoLineTax(
+      resolvedItems.map((entry) => ({ amount: entry.item.amount, taxType: entry.taxType })),
+      parsed.amount.taxAmount,
+    );
 
     // g0401 takes an ARRAY; amounts are tax-EXCLUSIVE with a per-line Tax.
     const data = [
@@ -171,19 +187,16 @@ export class AmegoProvider implements InvoiceProvider {
         BuyerIdentifier: buyer.ubn ?? "0000000000",
         BuyerName: buyer.name ?? "消費者",
         BuyerEmailAddress: buyer.email,
-        ProductItem: parsed.items.map((item) => {
-          const tt = resolveItemTaxType(item, "TAXABLE");
-          return {
-            OriginalInvoiceNumber: parsed.invoiceNumber,
-            OriginalInvoiceDate: originalDate,
-            OriginalDescription: item.description,
-            Quantity: item.quantity,
-            UnitPrice: item.unitPrice,
-            Amount: item.amount,
-            Tax: amegoLineTax(item.amount, tt, taxRate),
-            TaxType: tt,
-          };
-        }),
+        ProductItem: resolvedItems.map(({ item, taxType }, idx) => ({
+          OriginalInvoiceNumber: parsed.invoiceNumber,
+          OriginalInvoiceDate: originalDate,
+          OriginalDescription: item.description,
+          Quantity: item.quantity,
+          UnitPrice: item.unitPrice,
+          Amount: item.amount,
+          Tax: lineTaxes[idx]!,
+          TaxType: taxType,
+        })),
         TaxAmount: parsed.amount.taxAmount,
         TotalAmount: parsed.amount.salesAmount, // 未稅 合計
         ...(opts.extra as Record<string, unknown> | undefined),
@@ -232,14 +245,7 @@ export class AmegoProvider implements InvoiceProvider {
         taxAmount: Number(d.tax_amount ?? 0),
         totalAmount: Number(d.total_amount ?? 0),
       },
-      buyer: {
-        name: d.buyer_name ? String(d.buyer_name) : undefined,
-        ubn:
-          d.buyer_identifier && d.buyer_identifier !== "0000000000"
-            ? String(d.buyer_identifier)
-            : undefined,
-        email: d.buyer_email_address ? String(d.buyer_email_address) : undefined,
-      },
+      buyer: extractBuyer(d),
       items: Array.isArray(d.product_item)
         ? (d.product_item as Array<Record<string, unknown>>).map((it) => ({
             description: String(it.description ?? ""),
@@ -255,14 +261,22 @@ export class AmegoProvider implements InvoiceProvider {
     };
   }
 
-  /** Fetch an invoice's 開立日期 (YYYYMMDD) — used to fill allowance fields. */
-  private async resolveInvoiceDate(invoiceNumber: string): Promise<number> {
+  /** Fetch an invoice's date, buyer, and tax type — used to fill allowance fields. */
+  private async resolveOriginalInvoice(invoiceNumber: string): Promise<{
+    invoiceDate: number;
+    buyer: Buyer;
+    taxType?: TaxType;
+  }> {
     const res = await amegoRequest(this.config, ENDPOINTS.invoiceQuery, {
       type: "invoice",
       invoice_number: invoiceNumber,
     });
     const d = (res.data ?? {}) as Record<string, unknown>;
-    return Number(d.invoice_date ?? 0);
+    return {
+      invoiceDate: Number(d.invoice_date ?? 0),
+      buyer: extractBuyer(d),
+      taxType: fromAmegoTaxType(d.tax_type),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -568,8 +582,69 @@ function resolveItemTaxType(item: InvoiceItem, fallback: TaxType): AmegoProductT
   return 1; // TAXABLE / SPECIAL → 應稅 line
 }
 
-function amegoLineTax(amount: number, taxType: AmegoProductTaxType, rate: number): number {
-  return taxType === 1 ? Math.round(amount * rate) : 0;
+/**
+ * Allocate per-line integer `Tax` for g0401 so lines sum to `taxAmount` with
+ * every line `>= 0` (Hamilton largest-remainder allocation by taxable amount).
+ */
+function allocateAmegoLineTax(
+  items: ReadonlyArray<{ amount: number; taxType: AmegoProductTaxType }>,
+  taxAmount: number,
+): number[] {
+  if (taxAmount <= 0) return items.map(() => 0);
+
+  const weights = items.map((i) => (i.taxType === 1 ? Math.max(0, i.amount) : 0));
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  if (totalWeight === 0) {
+    let lastTaxableIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]!.taxType === 1) {
+        lastTaxableIdx = i;
+        break;
+      }
+    }
+    if (lastTaxableIdx < 0) {
+      throw new InvoiceError("Allowance has positive taxAmount but no taxable items", {
+        provider: "amego",
+        code: InvoiceErrorCode.VALIDATION,
+      });
+    }
+    const out = items.map(() => 0);
+    out[lastTaxableIdx] = taxAmount;
+    return out;
+  }
+
+  const shares = weights.map((w, idx) => {
+    const exact = (taxAmount * w) / totalWeight;
+    const floor = Math.floor(exact);
+    return { idx, floor, frac: exact - floor };
+  });
+  const perLine = shares.map((s) => s.floor);
+  const remainder = taxAmount - perLine.reduce((a, b) => a + b, 0);
+  const byFrac = [...shares].sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+  for (let i = 0; i < remainder; i++) {
+    perLine[byFrac[i]!.idx]! += 1;
+  }
+  return perLine;
+}
+
+function extractBuyer(d: Record<string, unknown>): Buyer {
+  return {
+    name: d.buyer_name ? String(d.buyer_name) : undefined,
+    ubn:
+      d.buyer_identifier && d.buyer_identifier !== "0000000000"
+        ? String(d.buyer_identifier)
+        : undefined,
+    email: d.buyer_email_address ? String(d.buyer_email_address) : undefined,
+  };
+}
+
+/** Format a Date as numeric YYYYMMDD in Asia/Taipei (UTC+8). */
+function toTaipeiYmd(date: Date): number {
+  const t = new Date(date.getTime() + 8 * 3600_000);
+  const y = t.getUTCFullYear();
+  const m = String(t.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(t.getUTCDate()).padStart(2, "0");
+  return Number(`${y}${m}${d}`);
 }
 
 function carrierFields(carrier?: Carrier): Record<string, unknown> {
@@ -602,8 +677,44 @@ function fromYmd(value: unknown): Date {
   return new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+08:00`);
 }
 
+const VOID_INVOICE_TYPES = new Set([
+  "C0501", // B2C 作廢
+  "A0501", // B2B 作廢
+  "A0201", // 買方退回/作廢
+  "A0202",
+  "C0701", // 註銷
+  "A0301", // 退回
+  "A0302",
+]);
+
+const VOID_ALLOWANCE_TYPES = new Set(["D0501", "G0501", "B0501", "B0201", "B0202"]);
+
+function isVoidInvoiceType(value: unknown): boolean {
+  return typeof value === "string" && VOID_INVOICE_TYPES.has(value);
+}
+
 function deriveStatus(d: Record<string, unknown>): InvoiceStatus {
-  if (Number(d.cancel_date ?? 0) > 0) return InvoiceStatus.VOIDED;
-  if (Array.isArray(d.allowance) && d.allowance.length > 0) return InvoiceStatus.ALLOWANCE;
+  if (Number(d.cancel_date ?? 0) > 0 || isVoidInvoiceType(d.invoice_type)) {
+    return InvoiceStatus.VOIDED;
+  }
+  // Live-verified: right after void(), invoice_query keeps cancel_date: 0 and
+  // places the scheduled C0501 inside wait[].
+  if (
+    Array.isArray(d.wait) &&
+    d.wait.some((w) => isVoidInvoiceType((w as Record<string, unknown>)?.invoice_type))
+  ) {
+    return InvoiceStatus.VOIDED;
+  }
+  if (Array.isArray(d.allowance)) {
+    const hasActiveAllowance = d.allowance.some((a) => {
+      const rec = a as Record<string, unknown>;
+      if (Number(rec?.cancel_date ?? 0) > 0) return false;
+      if (typeof rec?.invoice_type === "string" && VOID_ALLOWANCE_TYPES.has(rec.invoice_type)) {
+        return false;
+      }
+      return true;
+    });
+    if (hasActiveAllowance) return InvoiceStatus.ALLOWANCE;
+  }
   return InvoiceStatus.ISSUED;
 }
