@@ -194,6 +194,12 @@ const fields = invoices.buildQueryPostData({
 - ezPay query needs an extra key beyond the unified `invoiceNumber`/`orderId`:
   pass `providerOptions: { randomNum }` (SearchType 0) or `{ totalAmt }`
   (SearchType 1).
+- `allowance()` needs the `orderId` the invoice was **issued** with:
+  `providerOptions: { merchantOrderNo }`. ezPay finds the invoice to credit by
+  invoice number + its original `MerchantOrderNo`; without the option the adapter
+  sends `allowanceId` instead, and when the two differ ezPay answers `INV20006`
+  (查無發票資料, normalized to `NOT_FOUND`) — it reads as a missing invoice, but
+  the order number is what does not match.
 - Live lifecycle tests run against the test environment with `EZPAY_LIVE=1` and
   the credentials in env: immediate (issue → query → void), allowance
   (issue → allowance → void), trigger-issue (觸發開立) (issuePending →

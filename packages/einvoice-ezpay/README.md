@@ -184,6 +184,10 @@ const fields = invoices.buildQueryPostData({
 - ezPay 查詢除了統一的 `invoiceNumber`/`orderId` 之外，還需要一個額外的鍵值：
   傳入 `providerOptions: { randomNum }`（SearchType 0）或 `{ totalAmt }`
   （SearchType 1）。
+- 折讓 `allowance()` 要傳入**原發票開立時的** `orderId`：
+  `providerOptions: { merchantOrderNo }`。ezPay 以「發票號碼＋原開立的 `MerchantOrderNo`」
+  找出要折讓的發票；沒傳時會改送 `allowanceId`，兩者不同時 ezPay 回 `INV20006`
+  （查無發票資料，SDK 歸為 `NOT_FOUND`）——看起來像發票不存在，實際是單號對不上。
 - 即時生命週期測試會在設定 `EZPAY_LIVE=1` 並提供環境變數憑證的情況下，於測試環境執行：
   即時（issue → query → void）、折讓
   （issue → allowance → void）、觸發開立（issuePending → triggerIssue → void），

@@ -335,6 +335,8 @@ export class EzpayProvider implements InvoiceProvider {
     const parsed = parseInput(allowanceInputSchema, input, "ezpay");
     const opts = (parsed.providerOptions ?? {}) as Record<string, unknown>;
     // ezPay keys an allowance off the invoice number + the invoice's order no.
+    // Callers pass that as `merchantOrderNo`; the `allowanceId` fallback only
+    // matches when the two are the same, otherwise ezPay answers INV20006.
     const merchantOrderNo = (opts.merchantOrderNo as string) ?? parsed.allowanceId;
 
     const postData = {
