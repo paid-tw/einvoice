@@ -15,6 +15,22 @@ describe("tracedFetch", () => {
     expect(res.status).toBe(200);
   });
 
+  it("calls fetch without binding it to the context object", async () => {
+    // Cloudflare Workers rejects the global fetch when `this` is anything but
+    // the global object or undefined ("Illegal invocation").
+    const receivers: unknown[] = [];
+    const f = async function (this: unknown) {
+      receivers.push(this);
+      return new Response("ok", { status: 200 });
+    } as unknown as typeof fetch;
+    const ctx = { provider: "p", fetch: f };
+    await tracedFetch(ctx, "https://x/y", { method: "POST" });
+    await tracedFetch({ ...ctx, debug: () => {} }, "https://x/y", { method: "POST" });
+    expect(receivers).toHaveLength(2);
+    for (const r of receivers) expect(r).not.toBe(ctx);
+    for (const r of receivers) expect(r).toBeUndefined();
+  });
+
   it("emits request then response with status and duration", async () => {
     const events: InvoiceDebugEvent[] = [];
     await tracedFetch(
