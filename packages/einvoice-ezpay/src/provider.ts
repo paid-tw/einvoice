@@ -334,7 +334,6 @@ export class EzpayProvider implements InvoiceProvider {
   async allowance(input: AllowanceInput): Promise<AllowanceResult> {
     const parsed = parseInput(allowanceInputSchema, input, "ezpay");
     const opts = (parsed.providerOptions ?? {}) as Record<string, unknown>;
-    const taxRate = typeof opts.taxRate === "number" ? opts.taxRate : 0.05;
     // ezPay keys an allowance off the invoice number + the invoice's order no.
     const merchantOrderNo = (opts.merchantOrderNo as string) ?? parsed.allowanceId;
 
@@ -349,7 +348,7 @@ export class EzpayProvider implements InvoiceProvider {
       ItemUnit: parsed.items.map((i) => i.unit ?? "個").join("|"),
       ItemPrice: parsed.items.map((i) => i.unitPrice).join("|"),
       ItemAmt: parsed.items.map((i) => i.amount).join("|"),
-      ItemTaxAmt: parsed.items.map((i) => Math.round(i.amount * taxRate)).join("|"),
+      ItemTaxAmt: allocateItemTax(parsed.items, parsed.amount.taxAmount).join("|"),
       TotalAmt: parsed.amount.salesAmount + parsed.amount.taxAmount,
       BuyerEmail: opts.buyerEmail as string | undefined,
       Status: (opts.status as string) ?? "1", // 立即確認折讓
@@ -535,6 +534,42 @@ export const ezpayTaxType = taxTypeToCode;
 export function ezpayTaxRate(taxType: TaxType, taxRate?: number): number {
   if (taxType === "ZERO_RATED" || taxType === "TAX_FREE") return 0;
   return Math.round((taxRate ?? 0.05) * 100);
+}
+
+/**
+ * Per-line 稅額 for `allowance_issue`'s `ItemTaxAmt`, summing to the
+ * allowance's `taxAmount` with every line `>= 0`. Uses largest-remainder
+ * (Hamilton) allocation weighted by each taxable line's amount so small or
+ * split allowances never drift from `TotalAmt` or produce negative line taxes.
+ */
+function allocateItemTax(
+  items: ReadonlyArray<{ amount: number; taxType?: TaxType }>,
+  taxAmount: number,
+): number[] {
+  if (taxAmount <= 0) return items.map(() => 0);
+
+  const weights = items.map((i) =>
+    i.taxType === "TAX_FREE" || i.taxType === "ZERO_RATED" ? 0 : Math.max(0, i.amount),
+  );
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  if (totalWeight === 0) {
+    const out = items.map(() => 0);
+    if (out.length > 0) out[out.length - 1] = taxAmount;
+    return out;
+  }
+
+  const shares = weights.map((w, idx) => {
+    const exact = (taxAmount * w) / totalWeight;
+    const floor = Math.floor(exact);
+    return { idx, floor, frac: exact - floor };
+  });
+  const perLine = shares.map((s) => s.floor);
+  const remainder = taxAmount - perLine.reduce((a, b) => a + b, 0);
+  const byFrac = [...shares].sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+  for (let i = 0; i < remainder; i++) {
+    perLine[byFrac[i]!.idx]! += 1;
+  }
+  return perLine;
 }
 
 /** ezPay `CreateTime` ("YYYY-MM-DD HH:mm:ss", Asia/Taipei) → Date. */

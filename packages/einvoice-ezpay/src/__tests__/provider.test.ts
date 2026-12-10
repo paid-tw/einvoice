@@ -506,6 +506,106 @@ describe("allowance / voidAllowance / query", () => {
     expect(res.allowanceNumber).toBe("A151015111705007");
   });
 
+  it.each([
+    // [total, items, expected ItemTaxAmt] — summaries split with splitTaxInclusive
+    [10, [10], "0"], // Math.round(10 * 0.05) alone would be 1
+    [31, [30], "1"], // alone: 2
+    [52, [50], "2"], // alone: 3
+    [105, [60, 40], "3|2"], // already adds up: unchanged
+    [63, [30, 30], "2|1"], // alone 2|2 = 4 against a summary tax of 3
+    [42, [10, 10, 10, 10], "1|1|0|0"], // naive remainder on last line produced "1|1|1|-1"
+    [52, [30, 10, 10], "1|1|0"], // naive remainder on last line produced "2|1|-1"
+  ])("allowance ItemTaxAmt adds up to the summary tax (total %i)", async (total, amounts, want) => {
+    let p: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowance), async ({ request }) => {
+        p = parsePostData(await request.text()).params;
+        return HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            AllowanceNo: "A1",
+            InvoiceNumber: "DS1",
+            CheckCode: "X",
+          }),
+        );
+      }),
+    );
+    const salesAmount = Math.round(total / 1.05);
+    await testProvider().allowance({
+      invoiceNumber: "DS12223139",
+      allowanceId: "ORDER_1",
+      items: amounts.map((a) => ({ description: "退款", quantity: 1, unitPrice: a, amount: a })),
+      amount: { salesAmount, taxAmount: total - salesAmount, totalAmount: total },
+      providerOptions: { merchantOrderNo: "ORDER_1" },
+    });
+    expect(p?.ItemTaxAmt).toBe(want);
+    expect(Number(p?.TotalAmt)).toBe(total);
+    const itemSum = String(p?.ItemAmt)
+      .split("|")
+      .map(Number)
+      .reduce((a, b) => a + b, 0);
+    const lineTaxes = String(p?.ItemTaxAmt).split("|").map(Number);
+    for (const t of lineTaxes) expect(t).toBeGreaterThanOrEqual(0);
+    const taxSum = lineTaxes.reduce((a, b) => a + b, 0);
+    expect(itemSum + taxSum).toBe(total);
+  });
+
+  it("sends zero ItemTaxAmt across all lines for a zero-tax allowance without taxRate option", async () => {
+    let p: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowance), async ({ request }) => {
+        p = parsePostData(await request.text()).params;
+        return HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            AllowanceNo: "A1",
+            InvoiceNumber: "DS1",
+            CheckCode: "X",
+          }),
+        );
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "DS12223139",
+      allowanceId: "ORDER_1",
+      items: [
+        { description: "免稅商品 A", quantity: 1, unitPrice: 500, amount: 500 },
+        { description: "免稅商品 B", quantity: 1, unitPrice: 500, amount: 500 },
+      ],
+      amount: { salesAmount: 1000, taxAmount: 0, totalAmount: 1000 },
+      providerOptions: { merchantOrderNo: "ORDER_1" },
+    });
+    expect(p?.ItemTaxAmt).toBe("0|0");
+  });
+
+  it("allocates allowance ItemTaxAmt only to taxable lines in mixed-tax items", async () => {
+    let p: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowance), async ({ request }) => {
+        p = parsePostData(await request.text()).params;
+        return HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            AllowanceNo: "A1",
+            InvoiceNumber: "DS1",
+            CheckCode: "X",
+          }),
+        );
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "DS12223139",
+      allowanceId: "ORDER_1",
+      items: [
+        { description: "應稅品項", quantity: 1, unitPrice: 100, amount: 100, taxType: "TAXABLE" },
+        { description: "免稅品項", quantity: 1, unitPrice: 100, amount: 100, taxType: "TAX_FREE" },
+      ],
+      amount: { salesAmount: 200, taxAmount: 5, totalAmount: 205 },
+      providerOptions: { merchantOrderNo: "ORDER_1" },
+    });
+    expect(p?.ItemTaxAmt).toBe("5|0");
+  });
+
   it("voidAllowance posts AllowanceNo + InvalidReason", async () => {
     let p: Record<string, string> | undefined;
     server.use(
