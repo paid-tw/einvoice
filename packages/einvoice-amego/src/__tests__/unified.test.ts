@@ -514,7 +514,7 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
     >;
     expect(items.map((i) => i.Tax)).toEqual([0, 0]);
 
-    // Positive taxAmount with zero taxable line weight falls back to last line
+    // Positive taxAmount with zero taxable line weight falls back to last taxable line (never a non-taxable line)
     await testProvider().allowance({
       invoiceNumber: "AA26513024",
       allowanceId: "ALW-M4",
@@ -529,6 +529,53 @@ describe("allowance (g0401) — array, tax-exclusive, per-line Tax", () => {
       Record<string, unknown>
     >;
     expect(items.map((i) => i.Tax)).toEqual([0, 2]);
+
+    await testProvider().allowance({
+      invoiceNumber: "AA26513024",
+      allowanceId: "ALW-M5",
+      items: [
+        { description: "應稅零元", quantity: 1, unitPrice: 0, amount: 0, taxType: "TAXABLE" },
+        { description: "免稅品項", quantity: 1, unitPrice: 0, amount: 0, taxType: "TAX_FREE" },
+      ],
+      amount: { salesAmount: 0, taxAmount: 2, totalAmount: 2 },
+      providerOptions: { originalInvoiceDate: 20261211 },
+    });
+    items = (body!.data as unknown as Array<Record<string, unknown>>)[0]!.ProductItem as Array<
+      Record<string, unknown>
+    >;
+    expect(items.map((i) => i.Tax)).toEqual([2, 0]);
+  });
+
+  it("rejects positive taxAmount when all resolved items are non-taxable", async () => {
+    await expect(
+      testProvider().allowance({
+        invoiceNumber: "AA26513024",
+        allowanceId: "ALW-BAD-TAX",
+        items: [
+          { description: "免稅品", quantity: 1, unitPrice: 100, amount: 100, taxType: "TAX_FREE" },
+        ],
+        amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+        providerOptions: { originalInvoiceDate: 20261211 },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "amego" });
+
+    await expect(
+      testProvider().allowance({
+        invoiceNumber: "AA26513024",
+        allowanceId: "ALW-BAD-TAX-ZERO",
+        items: [
+          {
+            description: "零稅率",
+            quantity: 1,
+            unitPrice: 100,
+            amount: 100,
+            taxType: "ZERO_RATED",
+          },
+        ],
+        amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+        providerOptions: { originalInvoiceDate: 20261211 },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "amego" });
   });
 });
 
@@ -631,7 +678,7 @@ describe("query (invoice_query) — type discriminator + nested data", () => {
     expect(res.status).toBe("ALLOWANCE");
   });
 
-  it("ignores voided allowances (D0501 or cancel_date > 0) and only marks ALLOWANCE for active ones", async () => {
+  it("ignores voided/cancelled allowances (D0501/B0201/B0202 or cancel_date > 0) and only marks ALLOWANCE for active ones", async () => {
     server.use(
       http.post(`${BASE}/json/invoice_query`, () =>
         HttpResponse.json({
@@ -640,6 +687,8 @@ describe("query (invoice_query) — type discriminator + nested data", () => {
             ...INVOICE_QUERY_OK.data,
             allowance: [
               { allowance_number: "ALW1", invoice_type: "D0501", cancel_date: 0 },
+              { allowance_number: "ALW_B1", invoice_type: "B0201", cancel_date: 0 },
+              { allowance_number: "ALW_B2", invoice_type: "B0202" },
               { allowance_number: "ALW2", invoice_type: "D0401", cancel_date: 1781650100 },
             ],
           },

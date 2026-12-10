@@ -595,8 +595,21 @@ function allocateAmegoLineTax(
   const weights = items.map((i) => (i.taxType === 1 ? Math.max(0, i.amount) : 0));
   const totalWeight = weights.reduce((a, b) => a + b, 0);
   if (totalWeight === 0) {
+    let lastTaxableIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]!.taxType === 1) {
+        lastTaxableIdx = i;
+        break;
+      }
+    }
+    if (lastTaxableIdx < 0) {
+      throw new InvoiceError("Allowance has positive taxAmount but no taxable items", {
+        provider: "amego",
+        code: InvoiceErrorCode.VALIDATION,
+      });
+    }
     const out = items.map(() => 0);
-    if (out.length > 0) out[out.length - 1] = taxAmount;
+    out[lastTaxableIdx] = taxAmount;
     return out;
   }
 
@@ -674,7 +687,7 @@ const VOID_INVOICE_TYPES = new Set([
   "A0302",
 ]);
 
-const VOID_ALLOWANCE_TYPES = new Set(["D0501", "G0501", "B0501"]);
+const VOID_ALLOWANCE_TYPES = new Set(["D0501", "G0501", "B0501", "B0201", "B0202"]);
 
 function isVoidInvoiceType(value: unknown): boolean {
   return typeof value === "string" && VOID_INVOICE_TYPES.has(value);
