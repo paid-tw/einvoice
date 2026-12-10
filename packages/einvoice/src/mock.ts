@@ -1,5 +1,5 @@
 import { assertSupports, Capability } from "./capabilities.js";
-import { InvoiceError, InvoiceErrorCode } from "./errors.js";
+import { InvoiceError, InvoiceErrorCode, InvoiceErrorReason } from "./errors.js";
 import type { InvoiceProvider } from "./provider.js";
 import {
   allowanceInputSchema,
@@ -27,6 +27,7 @@ interface StoredInvoice {
   input: IssueInvoiceInput;
   result: IssueInvoiceResult;
   status: InvoiceStatus;
+  activeAllowances: Set<string>;
 }
 
 /** What a default MockProvider declares — everything. */
@@ -65,7 +66,10 @@ export interface MockProviderOptions {
  *
  * It mirrors real-adapter behaviour beyond the happy path: capability gating (a
  * non-TWD `currency` is rejected unless FOREIGN_CURRENCY is declared), an
- * in-memory state machine (`void`/`allowance` respect the invoice's status), and
+ * in-memory state machine (`void`/`allowance` respect the invoice's status), the
+ * conflicts real providers raise with their normalized `reason` (a reused
+ * `orderId` is `duplicate_order`, a second void `already_voided`, voiding an
+ * invoice that has an allowance `void_blocked_by_allowance`), and
  * {@link failNext} to inject a one-shot failure for exercising error handling.
  */
 export class MockProvider implements InvoiceProvider {
@@ -75,7 +79,7 @@ export class MockProvider implements InvoiceProvider {
   private seq: number;
   private readonly invoices = new Map<string, StoredInvoice>();
   private readonly byOrderId = new Map<string, string>();
-  private readonly allowances = new Set<string>();
+  private readonly allowances = new Map<string, string>();
   private allowanceSeq = 0;
   private queuedFailure?: InvoiceError;
 
@@ -125,6 +129,15 @@ export class MockProvider implements InvoiceProvider {
     if (parsed.currency && parsed.currency !== "TWD") {
       assertSupports(this, Capability.FOREIGN_CURRENCY);
     }
+    // Real providers refuse a reused order id (ezPay LIB10003, Amego/ECPay
+    // their own duplicate codes) instead of issuing a second invoice for it.
+    if (this.byOrderId.has(parsed.orderId)) {
+      throw new InvoiceError(`Duplicate orderId: ${parsed.orderId}`, {
+        provider: this.name,
+        code: InvoiceErrorCode.CONFLICT,
+        reason: InvoiceErrorReason.DUPLICATE_ORDER,
+      });
+    }
     const invoiceNumber = this.nextInvoiceNumber();
     const result: IssueInvoiceResult = {
       invoiceNumber,
@@ -135,7 +148,12 @@ export class MockProvider implements InvoiceProvider {
       status: InvoiceStatus.ISSUED,
       raw: { mock: true, input: parsed },
     };
-    this.invoices.set(invoiceNumber, { input: parsed, result, status: InvoiceStatus.ISSUED });
+    this.invoices.set(invoiceNumber, {
+      input: parsed,
+      result,
+      status: InvoiceStatus.ISSUED,
+      activeAllowances: new Set(),
+    });
     this.byOrderId.set(parsed.orderId, invoiceNumber);
     return result;
   }
@@ -148,6 +166,17 @@ export class MockProvider implements InvoiceProvider {
       throw new InvoiceError("Invoice already voided", {
         provider: this.name,
         code: InvoiceErrorCode.CONFLICT,
+        reason: InvoiceErrorReason.ALREADY_VOIDED,
+      });
+    }
+    if (stored.status === InvoiceStatus.ALLOWANCE) {
+      // Once all active allowances are voided, status returns to ISSUED (matching
+      // ECPay/ezReceipt; note that real Amego/ezPay still block void after
+      // allowance history).
+      throw new InvoiceError("Invoice has an allowance and cannot be voided", {
+        provider: this.name,
+        code: InvoiceErrorCode.CONFLICT,
+        reason: InvoiceErrorReason.VOID_BLOCKED_BY_ALLOWANCE,
       });
     }
     stored.status = InvoiceStatus.VOIDED;
@@ -168,9 +197,10 @@ export class MockProvider implements InvoiceProvider {
         code: InvoiceErrorCode.CONFLICT,
       });
     }
-    stored.status = InvoiceStatus.ALLOWANCE;
     const allowanceNumber = `AL${String(++this.allowanceSeq).padStart(8, "0")}`;
-    this.allowances.add(allowanceNumber);
+    stored.activeAllowances.add(allowanceNumber);
+    stored.status = InvoiceStatus.ALLOWANCE;
+    this.allowances.set(allowanceNumber, parsed.invoiceNumber);
     return {
       allowanceNumber,
       invoiceNumber: parsed.invoiceNumber,
@@ -183,13 +213,21 @@ export class MockProvider implements InvoiceProvider {
   async voidAllowance(input: VoidAllowanceInput): Promise<VoidAllowanceResult> {
     this.checkFailure();
     const parsed = parseInput(voidAllowanceInputSchema, input, this.name);
-    if (!this.allowances.has(parsed.allowanceNumber)) {
+    const invoiceNumber = this.allowances.get(parsed.allowanceNumber);
+    if (!invoiceNumber || invoiceNumber !== parsed.invoiceNumber) {
       throw new InvoiceError("Allowance not found", {
         provider: this.name,
         code: InvoiceErrorCode.NOT_FOUND,
       });
     }
     this.allowances.delete(parsed.allowanceNumber);
+    const stored = this.invoices.get(invoiceNumber);
+    if (stored) {
+      stored.activeAllowances.delete(parsed.allowanceNumber);
+      if (stored.activeAllowances.size === 0 && stored.status === InvoiceStatus.ALLOWANCE) {
+        stored.status = InvoiceStatus.ISSUED;
+      }
+    }
     return { allowanceNumber: parsed.allowanceNumber, raw: { mock: true } };
   }
 
