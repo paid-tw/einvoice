@@ -23,16 +23,19 @@ export {
   amegoIssuePayloadSchema,
   amegoCustomIssuePayloadSchema,
   amegoProductItemSchema,
+  amegoVoidPayloadSchema,
   amegoAllowancePayloadSchema,
   amegoAllowanceItemSchema,
   assertValidIssuePayload,
   assertValidCustomIssuePayload,
+  assertValidVoidPayload,
   assertValidAllowancePayload,
   isValidUbn,
 } from "./validation.js";
 export type {
   AmegoIssuePayload,
   AmegoCustomIssuePayload,
+  AmegoVoidPayload,
   AmegoAllowancePayload,
 } from "./validation.js";
 export { computeAmegoAmounts, amegoTaxType } from "./amounts.js";

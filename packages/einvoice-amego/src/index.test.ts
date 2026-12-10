@@ -10,6 +10,7 @@ describe("package barrel", () => {
     expect(amego.AMEGO_ENDPOINTS.invoiceQuery).toBe("/json/invoice_query");
     expect(typeof amego.sign).toBe("function");
     expect(typeof amego.assertValidIssuePayload).toBe("function");
+    expect(typeof amego.assertValidVoidPayload).toBe("function");
     expect(typeof amego.computeAmegoAmounts).toBe("function");
     expect(typeof amego.isValidUbn).toBe("function");
   });

@@ -40,6 +40,7 @@ import {
   assertValidAllowancePayload,
   assertValidCustomIssuePayload,
   assertValidIssuePayload,
+  assertValidVoidPayload,
   isValidUbn,
 } from "./validation.js";
 
@@ -137,10 +138,13 @@ export class AmegoProvider implements InvoiceProvider {
 
   async void(input: VoidInvoiceInput): Promise<VoidInvoiceResult> {
     const parsed = parseInput(voidInvoiceInputSchema, input, "amego");
-    // f0501 takes an ARRAY of { CancelInvoiceNumber }.
-    const res = await amegoRequest(this.config, ENDPOINTS.void, [
-      { CancelInvoiceNumber: parsed.invoiceNumber },
-    ]);
+    const record = {
+      CancelInvoiceNumber: parsed.invoiceNumber,
+      CancelReason: parsed.reason,
+    };
+    if (this.config.validatePayload !== false) assertValidVoidPayload(record);
+    // f0501 takes an ARRAY of { CancelInvoiceNumber, CancelReason }.
+    const res = await amegoRequest(this.config, ENDPOINTS.void, [record]);
     return {
       invoiceNumber: parsed.invoiceNumber,
       status: InvoiceStatus.VOIDED,
@@ -602,8 +606,44 @@ function fromYmd(value: unknown): Date {
   return new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+08:00`);
 }
 
+const VOID_INVOICE_TYPES = new Set([
+  "C0501", // B2C 作廢
+  "A0501", // B2B 作廢
+  "A0201", // 買方退回/作廢
+  "A0202",
+  "C0701", // 註銷
+  "A0301", // 退回
+  "A0302",
+]);
+
+const VOID_ALLOWANCE_TYPES = new Set(["D0501", "G0501", "B0501"]);
+
+function isVoidInvoiceType(value: unknown): boolean {
+  return typeof value === "string" && VOID_INVOICE_TYPES.has(value);
+}
+
 function deriveStatus(d: Record<string, unknown>): InvoiceStatus {
-  if (Number(d.cancel_date ?? 0) > 0) return InvoiceStatus.VOIDED;
-  if (Array.isArray(d.allowance) && d.allowance.length > 0) return InvoiceStatus.ALLOWANCE;
+  if (Number(d.cancel_date ?? 0) > 0 || isVoidInvoiceType(d.invoice_type)) {
+    return InvoiceStatus.VOIDED;
+  }
+  // Live-verified: right after void(), invoice_query keeps cancel_date: 0 and
+  // places the scheduled C0501 inside wait[].
+  if (
+    Array.isArray(d.wait) &&
+    d.wait.some((w) => isVoidInvoiceType((w as Record<string, unknown>)?.invoice_type))
+  ) {
+    return InvoiceStatus.VOIDED;
+  }
+  if (Array.isArray(d.allowance)) {
+    const hasActiveAllowance = d.allowance.some((a) => {
+      const rec = a as Record<string, unknown>;
+      if (Number(rec?.cancel_date ?? 0) > 0) return false;
+      if (typeof rec?.invoice_type === "string" && VOID_ALLOWANCE_TYPES.has(rec.invoice_type)) {
+        return false;
+      }
+      return true;
+    });
+    if (hasActiveAllowance) return InvoiceStatus.ALLOWANCE;
+  }
   return InvoiceStatus.ISSUED;
 }

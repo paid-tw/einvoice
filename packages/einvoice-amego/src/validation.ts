@@ -350,12 +350,24 @@ function assertValid(
   });
 }
 
-/**
- * Validate a built f0401 payload, throwing an {@link InvoiceError} (code
+/** One record for `/json/f0501` (作廢發票). */
+export const amegoVoidPayloadSchema = z.looseObject({
+  CancelInvoiceNumber: z.string().min(1, "CancelInvoiceNumber is required"),
+  CancelReason: z.string().max(20, "CancelReason must be ≤20 chars").optional(),
+});
+
+export type AmegoVoidPayload = z.input<typeof amegoVoidPayloadSchema>;
+
+/** Validate a built f0401 payload, throwing an {@link InvoiceError} (code
  * VALIDATION) listing every failing field. No-op on success.
  */
 export function assertValidIssuePayload(data: unknown): void {
   assertValid(amegoIssuePayloadSchema, data);
+}
+
+/** Validate one f0501 void record. */
+export function assertValidVoidPayload(data: unknown): void {
+  assertValid(amegoVoidPayloadSchema, data);
 }
 
 /** Validate one g0401 allowance record. */

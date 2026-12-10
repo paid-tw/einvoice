@@ -63,6 +63,36 @@ export const INVOICE_QUERY_OK = {
   },
 };
 
+/** Real invoice_query right after f0501 void: cancel_date is still 0 while C0501 sits in wait[]. */
+export const INVOICE_QUERY_PENDING_VOID = {
+  code: 0,
+  msg: "",
+  data: {
+    ...INVOICE_QUERY_OK.data,
+    invoice_number: "AE30055175",
+    invoice_type: "C0401",
+    invoice_status: 1,
+    cancel_date: 0,
+    wait: [{ invoice_type: "C0501", create_date: 1796938919 }],
+    allowance: [],
+  },
+};
+
+/** Real invoice_query after void upload completes: invoice_type is C0501 and cancel_date is populated. */
+export const INVOICE_QUERY_VOIDED = {
+  code: 0,
+  msg: "",
+  data: {
+    ...INVOICE_QUERY_OK.data,
+    invoice_number: "AD30000007",
+    invoice_type: "C0501",
+    invoice_status: 99,
+    cancel_date: 1793469301,
+    wait: [],
+    allowance: [],
+  },
+};
+
 export const INVOICE_STATUS_OK = {
   code: 0,
   msg: "",

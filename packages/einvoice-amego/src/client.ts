@@ -155,19 +155,39 @@ async function doRequest(
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+async function doRequestWithTimeSync(
+  config: AmegoConfig,
+  path: string,
+  data: unknown,
+  now?: number,
+): Promise<AmegoResponse> {
+  const ts = () => now ?? Math.floor(Date.now() / 1000);
+  try {
+    return await doRequest(config, path, data, ts());
+  } catch (err) {
+    // When syncTime is on and the cached offset becomes stale (e.g. clock jump
+    // or VM sleep), clear the cache for this baseUrl and resync once on code 15.
+    if (config.syncTime && err instanceof InvoiceError && err.rawCode === "15") {
+      timeOffsetCache.delete(resolveBaseUrl(config));
+      return doRequest(config, path, data, ts());
+    }
+    throw err;
+  }
+}
+
 export async function amegoRequest(
   config: AmegoConfig,
   path: string,
   data: unknown,
-  now: number = Math.floor(Date.now() / 1000),
+  now?: number,
 ): Promise<AmegoResponse> {
   const retry = resolveRetry(config);
-  if (!retry) return doRequest(config, path, data, now);
+  if (!retry) return doRequestWithTimeSync(config, path, data, now);
 
   let attempt = 0;
   for (;;) {
     try {
-      return await doRequest(config, path, data, now);
+      return await doRequestWithTimeSync(config, path, data, now);
     } catch (err) {
       // Only transient transport failures are retried — never business errors.
       const retryable = err instanceof InvoiceError && err.code === InvoiceErrorCode.NETWORK;

@@ -4,7 +4,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { IssueInvoiceInput } from "@paid-tw/einvoice";
 import { createAmegoProvider } from "../provider.js";
 import { APP_KEY, BASE, parseBody, SELLER, server, testProvider } from "./server.js";
-import { ALLOWANCE_OK, CUSTOM_ISSUE_OK, INVOICE_QUERY_OK, ISSUE_OK, VOID_OK } from "./fixtures.js";
+import {
+  ALLOWANCE_OK,
+  CUSTOM_ISSUE_OK,
+  INVOICE_QUERY_OK,
+  INVOICE_QUERY_PENDING_VOID,
+  INVOICE_QUERY_VOIDED,
+  ISSUE_OK,
+  VOID_OK,
+} from "./fixtures.js";
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
@@ -252,7 +260,7 @@ describe("issueCustom (f0401_custom) — array + validation", () => {
 });
 
 describe("void (f0501) — array payload", () => {
-  it("posts an array of { CancelInvoiceNumber }, not an object", async () => {
+  it("posts an array of { CancelInvoiceNumber, CancelReason }, not an object", async () => {
     let body: ReturnType<typeof parseBody> | undefined;
     server.use(
       http.post(`${BASE}/json/f0501`, async ({ request }) => {
@@ -263,8 +271,30 @@ describe("void (f0501) — array payload", () => {
     const res = await testProvider().void({ invoiceNumber: "AA26513024", reason: "x" });
     // The raw `data` field must be a JSON ARRAY string.
     expect(Array.isArray(body?.data)).toBe(true);
-    expect(body?.data).toEqual([{ CancelInvoiceNumber: "AA26513024" }]);
+    expect(body?.data).toEqual([{ CancelInvoiceNumber: "AA26513024", CancelReason: "x" }]);
     expect(res.status).toBe("VOIDED");
+  });
+
+  it("rejects CancelReason > 20 chars locally with VALIDATION unless validatePayload is false", async () => {
+    await expect(
+      testProvider().void({ invoiceNumber: "AA26513024", reason: "字".repeat(21) }),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "amego" });
+
+    let hit = false;
+    server.use(
+      http.post(`${BASE}/json/f0501`, () => {
+        hit = true;
+        return HttpResponse.json(VOID_OK);
+      }),
+    );
+    const provider = createAmegoProvider({
+      sellerUbn: "12345678",
+      appKey: "k",
+      baseUrl: BASE,
+      validatePayload: false,
+    });
+    await provider.void({ invoiceNumber: "AA26513024", reason: "字".repeat(21) });
+    expect(hit).toBe(true);
   });
 });
 
@@ -374,6 +404,33 @@ describe("query (invoice_query) — type discriminator + nested data", () => {
     expect(res.status).toBe("VOIDED");
   });
 
+  it("derives VOIDED when a scheduled void sits in wait[] while cancel_date is still 0 (#18)", async () => {
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () => HttpResponse.json(INVOICE_QUERY_PENDING_VOID)),
+    );
+    const res = await testProvider().query({ invoiceNumber: "AE30055175" });
+    expect(res.status).toBe("VOIDED");
+  });
+
+  it("derives VOIDED from void/cancelled/returned invoice_type even when cancel_date is 0", async () => {
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () => HttpResponse.json(INVOICE_QUERY_VOIDED)),
+    );
+    expect((await testProvider().query({ invoiceNumber: "AD30000007" })).status).toBe("VOIDED");
+
+    for (const invType of ["C0501", "C0701", "A0301"]) {
+      server.use(
+        http.post(`${BASE}/json/invoice_query`, () =>
+          HttpResponse.json({
+            code: 0,
+            data: { ...INVOICE_QUERY_OK.data, invoice_type: invType, cancel_date: 0 },
+          }),
+        ),
+      );
+      expect((await testProvider().query({ invoiceNumber: "AA26513024" })).status).toBe("VOIDED");
+    }
+  });
+
   it("derives ALLOWANCE when the invoice has allowances", async () => {
     server.use(
       http.post(`${BASE}/json/invoice_query`, () =>
@@ -385,6 +442,40 @@ describe("query (invoice_query) — type discriminator + nested data", () => {
     );
     const res = await testProvider().query({ invoiceNumber: "AA26513024" });
     expect(res.status).toBe("ALLOWANCE");
+  });
+
+  it("ignores voided allowances (D0501 or cancel_date > 0) and only marks ALLOWANCE for active ones", async () => {
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () =>
+        HttpResponse.json({
+          code: 0,
+          data: {
+            ...INVOICE_QUERY_OK.data,
+            allowance: [
+              { allowance_number: "ALW1", invoice_type: "D0501", cancel_date: 0 },
+              { allowance_number: "ALW2", invoice_type: "D0401", cancel_date: 1781650100 },
+            ],
+          },
+        }),
+      ),
+    );
+    expect((await testProvider().query({ invoiceNumber: "AA26513024" })).status).toBe("ISSUED");
+
+    server.use(
+      http.post(`${BASE}/json/invoice_query`, () =>
+        HttpResponse.json({
+          code: 0,
+          data: {
+            ...INVOICE_QUERY_OK.data,
+            allowance: [
+              { allowance_number: "ALW1", invoice_type: "D0501", cancel_date: 0 },
+              { allowance_number: "ALW3", invoice_type: "D0401", cancel_date: 0 },
+            ],
+          },
+        }),
+      ),
+    );
+    expect((await testProvider().query({ invoiceNumber: "AA26513024" })).status).toBe("ALLOWANCE");
   });
 
   it("treats a B2C placeholder 統編 as none and maps every per-item tax type", async () => {
