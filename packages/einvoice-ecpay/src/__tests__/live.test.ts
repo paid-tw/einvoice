@@ -195,6 +195,42 @@ describe.skipIf(!live)("ECPay live (stage) — Issue field-rule audit", LIVE_OPT
     );
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
   });
+
+  // Verified live: vat=0 + providerOptions.taxAmount forwards TaxAmount;
+  // server accepts matching tax (17 on 350) and rejects >1 TWD drift (19 → 1200137).
+  it("supports providerOptions.taxAmount on vat=0 and rejects >1 TWD drift (1200137)", async () => {
+    const inv = await p.issue(
+      base({
+        items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
+        amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
+        priceMode: "TAX_EXCLUSIVE",
+        providerOptions: { productServiceId: "A00001", taxAmount: 17 },
+      }),
+    );
+    const q = await p.query({
+      invoiceNumber: inv.invoiceNumber,
+      providerOptions: { invoiceDate: taipeiDate(inv.invoiceDate) },
+    });
+    expect(q.amount).toEqual({ salesAmount: 333, taxAmount: 17, totalAmount: 350 });
+    await p.void({
+      invoiceNumber: inv.invoiceNumber,
+      reason: "測試未稅作廢",
+      providerOptions: { invoiceDate: taipeiDate(inv.invoiceDate) },
+    });
+
+    const err = await p
+      .issue(
+        base({
+          items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
+          amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
+          priceMode: "TAX_EXCLUSIVE",
+          providerOptions: { productServiceId: "A00001", taxAmount: 19 },
+        }),
+      )
+      .catch((e) => e);
+    expect(err.rawCode).toBe("1200137");
+    expect(err.code).toBe("VALIDATION");
+  });
 });
 
 describe.skipIf(!live)("ECPay live (stage) — 註銷重開", LIVE_OPTS, () => {

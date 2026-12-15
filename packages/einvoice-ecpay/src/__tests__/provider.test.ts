@@ -111,6 +111,61 @@ describe("issue (Issue)", () => {
     );
     expect(hit).toBe(true);
   });
+
+  it("forwards opt-in providerOptions.taxAmount (including 0) and omits TaxAmount when unset", async () => {
+    const captured: Array<Record<string, unknown>> = [];
+    server.use(
+      http.post(url(ECPAY_ENDPOINTS.issue), async ({ request }) => {
+        captured.push(parseRequest(await request.text()).data);
+        return HttpResponse.json(ecSuccess(ISSUE_OK));
+      }),
+      http.post(url(ECPAY_ENDPOINTS.delayIssue), async ({ request }) => {
+        captured.push(parseRequest(await request.text()).data);
+        return HttpResponse.json(ecSuccess({}));
+      }),
+    );
+
+    const p = testProvider();
+    // Even with non-zero amount.taxAmount, TaxAmount is NOT auto-sent (avoids 1200137 drift).
+    await p.issue(
+      issueInput({
+        items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
+        amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
+        priceMode: "TAX_EXCLUSIVE",
+      }),
+    );
+    expect(captured[0]).not.toHaveProperty("TaxAmount");
+
+    await p.issue(
+      issueInput({
+        items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
+        amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
+        priceMode: "TAX_EXCLUSIVE",
+        providerOptions: { taxAmount: 17 },
+      }),
+    );
+    expect(captured[1]?.TaxAmount).toBe(17);
+
+    // Explicitly passing 0 forwards TaxAmount: 0, and issuePending shares buildIssueData.
+    await p.issuePending(issueInput({ providerOptions: { taxAmount: 0 } }));
+    expect(captured[2]?.TaxAmount).toBe(0);
+
+    // providerOptions.data.TaxAmount still overrides providerOptions.taxAmount.
+    await p.issue(
+      issueInput({
+        providerOptions: { taxAmount: 5, data: { TaxAmount: 0 } },
+      }),
+    );
+    expect(captured[3]?.TaxAmount).toBe(0);
+
+    // Negative or non-integer taxAmount fails local validation before network.
+    await expect(p.issue(issueInput({ providerOptions: { taxAmount: -1 } }))).rejects.toMatchObject(
+      { code: "VALIDATION", provider: "ecpay" },
+    );
+    await expect(
+      p.issue(issueInput({ providerOptions: { taxAmount: 1.5 } })),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "ecpay" });
+  });
 });
 
 describe("void / allowance / voidAllowance", () => {
