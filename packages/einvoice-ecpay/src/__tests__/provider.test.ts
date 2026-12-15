@@ -158,13 +158,12 @@ describe("issue (Issue)", () => {
     );
     expect(captured[3]?.TaxAmount).toBe(0);
 
-    // Negative or non-integer taxAmount fails local validation before network.
-    await expect(p.issue(issueInput({ providerOptions: { taxAmount: -1 } }))).rejects.toMatchObject(
-      { code: "VALIDATION", provider: "ecpay" },
-    );
-    await expect(
-      p.issue(issueInput({ providerOptions: { taxAmount: 1.5 } })),
-    ).rejects.toMatchObject({ code: "VALIDATION", provider: "ecpay" });
+    // Negative, non-integer, or non-numeric values fail local validation (no coercion to 0).
+    for (const badTaxAmount of [-1, 1.5, Number.NaN, false, null, "", [], "17"] as unknown[]) {
+      await expect(
+        p.issue(issueInput({ providerOptions: { taxAmount: badTaxAmount } })),
+      ).rejects.toMatchObject({ code: "VALIDATION", provider: "ecpay" });
+    }
   });
 });
 
