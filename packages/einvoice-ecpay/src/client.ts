@@ -201,14 +201,16 @@ export function ecpayErrorReason(rtnMsg = "", rtnCode?: number): InvoiceErrorRea
  * precedence over `RtnMsg` keyword matching because their live messages defeat
  * it: 5070357 uses 重覆 (not 重複); 5070453's 該發票已被作廢過 isn't matched by a
  * bare 已作廢; 5070450's message contains both 折讓 and 作廢 (see
- * {@link ecpayErrorReason}); and 5070350 ("查無可使用字軌或發票號碼") / 1200129
- * ("查無字軌分類管理資料") both start with 查無, which would otherwise fall into
- * NOT_FOUND.
+ * {@link ecpayErrorReason}); and 5070350 ("查無可使用字軌或發票號碼") / 5070364
+ * ("該商品/服務別查無可使用字軌或發票號碼") / 1200129 ("查無字軌分類管理資料")
+ * contain 查無, which would otherwise fall into NOT_FOUND.
  */
 const ECPAY_ERROR_TABLE: Record<number, { code: InvoiceErrorCode; reason?: InvoiceErrorReason }> = {
   // 開立: 查無可使用字軌或發票號碼 — no usable track/numbers left (or sandbox
   // merchant's tracks are all bound to a ProductServiceID and none was passed).
   5070350: { code: InvoiceErrorCode.NUMBER_EXHAUSTED },
+  // 開立: 該商品/服務別查無可使用字軌或發票號碼 — numbers exhausted for the requested ProductServiceID.
+  5070364: { code: InvoiceErrorCode.NUMBER_EXHAUSTED },
   // 開立: 查無字軌分類管理資料 — unknown/unconfigured ProductServiceID.
   // Caller configuration error, not a missing invoice record.
   1200129: { code: InvoiceErrorCode.VALIDATION },

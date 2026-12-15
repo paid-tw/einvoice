@@ -195,9 +195,10 @@ an unknown number returns "no invoice data" (查無發票資料) → `NOT_FOUND`
   defeat keyword matching; the rest classify by `RtnMsg` keywords (ECPay's
   `RtnCode` ranges are inconsistent — the message is the reliable signal);
   `undefined` when unknown. In addition, track-availability errors are mapped
-  distinctly from missing-invoice errors: `5070350` (查無可使用字軌或發票號碼) →
-  `NUMBER_EXHAUSTED` and `1200129` (查無字軌分類管理資料, invalid
-  `productServiceId`) → `VALIDATION` (not `NOT_FOUND`).
+  distinctly from missing-invoice errors: `5070350` (查無可使用字軌或發票號碼) and
+  `5070364` (該商品/服務別查無可使用字軌或發票號碼) → `NUMBER_EXHAUSTED`, and
+  `1200129` (查無字軌分類管理資料, invalid `productServiceId`) → `VALIDATION`
+  (not `NOT_FOUND`).
 
 - **ProductServiceID**: pass `providerOptions: { productServiceId: "A00001" }`
   (maps to ECPay `ProductServiceID`). Required on the public sandbox merchant;

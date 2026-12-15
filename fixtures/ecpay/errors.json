@@ -118,6 +118,12 @@
       "expect": { "code": "NUMBER_EXHAUSTED", "reason": null }
     },
     {
+      "name": "productServiceId track exhausted (live wording)",
+      "rtnCode": "5070364",
+      "rtnMsg": "該商品/服務別查無可使用字軌或發票號碼",
+      "expect": { "code": "NUMBER_EXHAUSTED", "reason": null }
+    },
+    {
       "name": "unknown productServiceId / track category not configured",
       "rtnCode": "1200129",
       "rtnMsg": "查無字軌分類管理資料",
