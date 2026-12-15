@@ -200,6 +200,33 @@ disabled range is reported with `endNumber` equal to `startNumber`. The member
 keys differ from the store keys in practice (the store keys get `KEY10002`). ezPay does not check
 that a range was really assigned to you by 財政部 — verify before registering.
 
+## Extended search (`provider.search`, ezPay-specific)
+
+Beyond the unified `query()` (`invoice_search`), `provider.search` exposes ezPay's voided-invoice, allowance, and voided-allowance query endpoints:
+
+```ts
+// 1. Query a voided invoice (invoice_invalid_search)
+const voidedInv = await invoices.search.voidedInvoice({
+  invoiceNumber: "FF00001171",
+  invoiceDate: "2026-12-16", // or Date (formatted in Asia/Taipei)
+});
+
+// 2. Query active allowances (allowance_search; voided allowances return NOT_FOUND / INV20006)
+await invoices.search.allowance({ allowanceNumber: "A261216025319565" }); // SearchType=0
+await invoices.search.allowance({ invoiceNumber: "FF00001172", date: "2026-12-16" }); // SearchType=1 (invoice date)
+await invoices.search.allowance({
+  invoiceNumber: "FF00001172",
+  date: "2026-12-16",
+  dateType: "ALLOWANCE", // SearchType=2 (allowance date)
+});
+
+// 3. Query a voided allowance (allowance_invalid_search — requires BOTH invoiceNumber and allowanceNumber)
+const voidedAl = await invoices.search.voidedAllowance({
+  invoiceNumber: "FF00001172",
+  allowanceNumber: "A261216025319565",
+});
+```
+
 ## Browser Form POST (build without sending)
 
 For flows where the browser POSTs straight to ezPay — e.g. a query whose result
