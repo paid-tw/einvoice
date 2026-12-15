@@ -110,7 +110,7 @@ export async function searchVoidedInvoice(
   config: EzpayConfig,
   input: SearchVoidedInvoiceInput,
 ): Promise<EzpayVoidedInvoice> {
-  const postData = {
+  const postData: Record<string, string | number | undefined> = {
     RespondType: config.respondType ?? "JSON",
     Version: ENDPOINTS.invalidSearch.version,
     TimeStamp: ezpayTimestamp(),
@@ -142,7 +142,7 @@ export async function searchAllowances(
 ): Promise<EzpayAllowanceSearchPage> {
   const searchType =
     input.allowanceNumber !== undefined ? "0" : input.dateType === "ALLOWANCE" ? "2" : "1";
-  const postData = {
+  const postData: Record<string, string | number | undefined> = {
     RespondType: config.respondType ?? "JSON",
     Version: ENDPOINTS.allowanceSearch.version,
     TimeStamp: ezpayTimestamp(),
@@ -165,8 +165,8 @@ export async function searchAllowances(
     : [];
 
   return {
-    page: Number(result.Page ?? input.page ?? 1),
-    pageSize: Number(result.PageSize ?? input.pageSize ?? 50),
+    page: Number(result.Page ?? postData.Page ?? 1),
+    pageSize: Number(result.PageSize ?? postData.PageSize ?? 50),
     allowances: rows.map(toAllowanceDetail),
     raw,
   };
@@ -177,7 +177,7 @@ export async function searchVoidedAllowance(
   config: EzpayConfig,
   input: SearchVoidedAllowanceInput,
 ): Promise<EzpayVoidedAllowance> {
-  const postData = {
+  const postData: Record<string, string | number | undefined> = {
     RespondType: config.respondType ?? "JSON",
     Version: ENDPOINTS.allowanceInvalidSearch.version,
     TimeStamp: ezpayTimestamp(),

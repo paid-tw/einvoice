@@ -241,6 +241,13 @@ describe("provider.search.allowance (allowance_search)", () => {
       InvoiceNumber: "FF00001172",
       Date: "2026-12-16",
     });
+
+    const override = await p.search.allowance({
+      allowanceNumber: "A1",
+      providerOptions: { Page: 2, PageSize: 10 },
+    });
+    expect(override.page).toBe(2);
+    expect(override.pageSize).toBe(10);
   });
 
   it("handles sparse AllowanceList entries and validates SearchType 0/1/2 + Page/PageSize locally", async () => {
