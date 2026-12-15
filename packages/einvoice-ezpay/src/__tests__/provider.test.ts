@@ -314,6 +314,40 @@ describe("void (invoice_invalid)", () => {
     expect(err.code).toBe("CONFLICT");
     expect(err.rawCode).toBe("LIB10005");
   });
+
+  it("maps LIB10009 (issued, not yet uploaded to MOF) to CONFLICT / retry_later", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.void), () =>
+        HttpResponse.json(ezError("LIB10009", "發票已開立，但未上傳至財政部，無法作廢")),
+      ),
+    );
+    await expect(testProvider().void({ invoiceNumber: "DS1", reason: "x" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      reason: "retry_later",
+      rawCode: "LIB10009",
+      provider: "ezpay",
+    });
+  });
+
+  it("maps INV70002 (upload failed) to bare CONFLICT without retry_later reason", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.void), () =>
+        HttpResponse.json(ezError("INV70002", "上傳失敗之發票不得作廢")),
+      ),
+    );
+    let caught: unknown;
+    try {
+      await testProvider().void({ invoiceNumber: "DS1", reason: "x" });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toMatchObject({
+      code: "CONFLICT",
+      rawCode: "INV70002",
+      provider: "ezpay",
+    });
+    expect((caught as { reason?: unknown }).reason).toBeUndefined();
+  });
 });
 
 describe("觸發開立 (issuePending → triggerIssue)", () => {
