@@ -306,6 +306,22 @@ describe.skipIf(!liveTrack)("ezPay live — 字軌查詢 (read-only)", LIVE_OPTS
       reason: "credentials_invalid",
     });
   });
+
+  it("filters ranges by status (ACTIVE / PAUSED / DISABLED)", async () => {
+    const period = currentPeriod();
+    for (const status of ["ACTIVE", "PAUSED", "DISABLED"] as const) {
+      const tracks = await provider.track.search({ ...period, status });
+      for (const t of tracks) {
+        expect(t.status).toBe(status);
+      }
+    }
+  });
+
+  it("resolves [] for an unknown managementNo", async () => {
+    expect(await provider.track.search({ ...currentPeriod(), managementNo: "0zzzzzzzzz" })).toEqual(
+      [],
+    );
+  });
 });
 
 describe.skipIf(!liveTrackMutate)("ezPay live — 字軌 lifecycle (mutating)", LIVE_OPTS, () => {
@@ -382,6 +398,11 @@ describe.skipIf(!liveTrackMutate)("ezPay live — 字軌 lifecycle (mutating)", 
     const t = await provider.track.setStatus({ managementNo, year, status: "DISABLED" });
     expect(t.status).toBe("DISABLED");
     expect(t.managementNo).toBe(managementNo);
+
+    // Documented cinv behavior: a disabled range reports endNumber === startNumber.
+    const [disabled] = await provider.track.search({ year, term, managementNo });
+    expect(disabled?.status).toBe("DISABLED");
+    expect(disabled?.endNumber).toBe(disabled?.startNumber);
   });
 
   it("refuses to re-enable a disabled range (SET10006)", async () => {
