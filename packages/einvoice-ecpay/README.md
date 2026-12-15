@@ -205,7 +205,10 @@ res.invoiceNumber === orig.invoiceNumber; // true — reuses the original number
   實測不帶也會成功，本 SDK 不送。
 
 - **產品服務別**：透過 `providerOptions: { productServiceId: "A00001" }` 傳入
-  （對應綠界 `ProductServiceID`）。公開 sandbox 特店需要它，否則開立回 `5070350`（見上方）。
+  （對應綠界 `ProductServiceID`）。公開 sandbox 特店需要它，否則開立回 `5070350`（見上方）；
+  `5070350`（查無可使用字軌或發票號碼）與 `5070364`（該商品/服務別查無可使用字軌或發票號碼）
+  皆正規化為 `NUMBER_EXHAUSTED`，而無效的 `productServiceId` 回傳 `1200129`
+  （查無字軌分類管理資料）則正規化為 `VALIDATION`（而非 `NOT_FOUND`）。
 
 - 零稅率發票（`taxType: "ZERO_RATED"` 或混合）需要通關方式註記：
   傳入 `providerOptions: { clearanceMark: "1" | "2" }`（1=非經海關，2=經海關）。
