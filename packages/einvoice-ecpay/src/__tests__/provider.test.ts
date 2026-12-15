@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { IssueInvoiceInput } from "@paid-tw/einvoice";
+import { isInvoiceError, type IssueInvoiceInput } from "@paid-tw/einvoice";
 import { ECPAY_ENDPOINTS } from "../index.js";
 import {
   BASE,
@@ -366,10 +366,111 @@ describe("transport errors", () => {
     server.use(
       http.post(url(ECPAY_ENDPOINTS.issue), () => new HttpResponse("<html/>", { status: 403 })),
     );
+    let caught: unknown;
+    try {
+      await testProvider().issue(issueInput());
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toMatchObject({
+      provider: "ecpay",
+      code: "PROVIDER",
+      reason: "rate_limited",
+      rawCode: "403",
+      rawMessage: "HTTP 403",
+    });
+    expect(isInvoiceError(caught)).toBe(true);
+    if (isInvoiceError(caught)) {
+      expect(caught.message).toContain("30 minutes");
+      expect(caught.toJSON().reason).toBe("rate_limited");
+    }
+  });
+
+  it.each([
+    ["JSON envelope", () => HttpResponse.json(ecTransError(1, "ok"), { status: 403 })],
+    ["empty body", () => new HttpResponse(null, { status: 403 })],
+  ])("maps HTTP 403 with %s to PROVIDER / rate_limited before parsing", async (_label, makeRes) => {
+    server.use(http.post(url(ECPAY_ENDPOINTS.issue), () => makeRes()));
     await expect(testProvider().issue(issueInput())).rejects.toMatchObject({
+      provider: "ecpay",
       code: "PROVIDER",
       reason: "rate_limited",
       rawCode: "403",
     });
   });
+
+  it("maps HTTP 403 to PROVIDER / rate_limited across query, void, allowance, and barcode check", async () => {
+    server.use(
+      http.post(url(ECPAY_ENDPOINTS.getIssue), () => new HttpResponse("<html/>", { status: 403 })),
+      http.post(url(ECPAY_ENDPOINTS.invalid), () => new HttpResponse("<html/>", { status: 403 })),
+      http.post(url(ECPAY_ENDPOINTS.allowance), () => new HttpResponse("<html/>", { status: 403 })),
+      http.post(
+        url(ECPAY_ENDPOINTS.checkBarcode),
+        () => new HttpResponse("<html/>", { status: 403 }),
+      ),
+    );
+    const p = testProvider();
+    const expected = {
+      provider: "ecpay",
+      code: "PROVIDER",
+      reason: "rate_limited",
+      rawCode: "403",
+    };
+    await expect(p.query({ orderId: "ORDER_1" })).rejects.toMatchObject(expected);
+    await expect(p.void({ invoiceNumber: "JU1", reason: "取消" })).rejects.toMatchObject(expected);
+    await expect(
+      p.allowance({
+        invoiceNumber: "JU1",
+        allowanceId: "A1",
+        items: [{ description: "退貨", quantity: 1, unitPrice: 100, amount: 100 }],
+        amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
+      }),
+    ).rejects.toMatchObject(expected);
+    await expect(p.validateMobileBarcode("/ABC1234")).rejects.toMatchObject(expected);
+  });
+
+  it("emits request/response debug events on HTTP 403 and ignores body-read errors", async () => {
+    const events: Array<{ phase: string; status?: number }> = [];
+    const customFetch: typeof fetch = async () =>
+      ({
+        status: 403,
+        ok: false,
+        async text() {
+          throw new Error("stream already closed");
+        },
+      }) as unknown as Response;
+
+    const p = testProvider({
+      fetch: customFetch,
+      debug: (e: { phase: string; status?: number }) => events.push(e),
+    });
+    await expect(p.issue(issueInput())).rejects.toMatchObject({
+      code: "PROVIDER",
+      reason: "rate_limited",
+      rawCode: "403",
+    });
+    expect(events.map((e) => e.phase)).toEqual(["request", "response"]);
+    expect(events[1]?.status).toBe(403);
+  });
+
+  it.each([502, 503])(
+    "keeps non-403 gateway HTML error (%i) as bare PROVIDER without rate_limited reason",
+    async (status) => {
+      server.use(
+        http.post(url(ECPAY_ENDPOINTS.issue), () => new HttpResponse("<html/>", { status })),
+      );
+      let caught: unknown;
+      try {
+        await testProvider().issue(issueInput());
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toMatchObject({
+        provider: "ecpay",
+        code: "PROVIDER",
+        rawCode: String(status),
+      });
+      expect((caught as { reason?: unknown }).reason).toBeUndefined();
+    },
+  );
 });
