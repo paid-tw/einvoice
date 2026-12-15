@@ -1,5 +1,13 @@
 # @paid-tw/einvoice-ezpay-crossborder
 
+## 0.2.6
+
+### Patch Changes
+
+- Updated dependencies [edeac64]
+- Updated dependencies [5dd8c55]
+  - @paid-tw/einvoice-ezpay@0.6.2
+
 ## 0.2.5
 
 ### Patch Changes

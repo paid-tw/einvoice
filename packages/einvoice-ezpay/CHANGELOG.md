@@ -1,5 +1,16 @@
 # @paid-tw/einvoice-ezpay
 
+## 0.6.2
+
+### Patch Changes
+
+- edeac64: `issue()` now returns the `TotalAmt` ezPay sends back (it is part of the verified `CheckCode`) instead of echoing the requested total, matching `issuePending()` and `triggerIssue()`. Falls back to the requested total when the response omits it.
+- 5dd8c55: `LIB10009` (發票已開立，但未上傳至財政部，無法作廢) now carries
+  `reason: "retry_later"`. It was a bare `CONFLICT` with no `reason`, so callers
+  that branch on `reason` could not tell it from a conflict that needs a person,
+  even though the same void succeeds once ezPay has uploaded the invoice. The
+  `code` stays `CONFLICT`.
+
 ## 0.6.1
 
 ### Patch Changes
