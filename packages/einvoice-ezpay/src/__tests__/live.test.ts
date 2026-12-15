@@ -398,8 +398,10 @@ describe.skipIf(!liveTrackMutate)("ezPay live — 字軌 lifecycle (mutating)", 
     const t = await provider.track.setStatus({ managementNo, year, status: "DISABLED" });
     expect(t.status).toBe("DISABLED");
     expect(t.managementNo).toBe(managementNo);
+  });
 
-    // Documented cinv behavior: a disabled range reports endNumber === startNumber.
+  it("reports the disabled range with endNumber === startNumber", async () => {
+    // Separate read-only test so transient search retries never repeat Flag=2.
     const [disabled] = await provider.track.search({ year, term, managementNo });
     expect(disabled?.status).toBe("DISABLED");
     expect(disabled?.endNumber).toBe(disabled?.startNumber);
