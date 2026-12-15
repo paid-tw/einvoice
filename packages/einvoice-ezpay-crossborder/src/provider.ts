@@ -3,6 +3,7 @@ import {
   InvoiceError,
   InvoiceErrorCode,
   InvoiceStatus,
+  type InvoiceUploadStatus,
   parseInput,
   parseTaipeiDate,
   queryInvoiceInputSchema,
@@ -23,6 +24,7 @@ import {
 } from "@paid-tw/einvoice";
 import {
   type EzpayConfig,
+  deriveEzpayUploadStatus,
   ezpayRequest,
   ezpayTimestamp,
   makeCheckCode,
@@ -293,12 +295,14 @@ export class EzpayCrossBorderProvider implements InvoiceProvider {
     const res = await ezpayRequest(this.config, CB_ENDPOINTS.search.path, postData);
     const r = res.result;
     const items: InvoiceItem[] = parseItemDetail(r.ItemDetail);
+    const uploadStatus: InvoiceUploadStatus | undefined = deriveEzpayUploadStatus(r);
     return {
       invoiceNumber: String(r.InvoiceNumber ?? ""),
       invoiceDate: parseTaipeiDate(r.CreateTime),
       randomCode: String(r.RandomNum ?? ""),
       orderId: r.MerchantOrderNo ? String(r.MerchantOrderNo) : undefined,
       status: String(r.InvoiceStatus) === "2" ? InvoiceStatus.VOIDED : InvoiceStatus.ISSUED,
+      ...(uploadStatus ? { uploadStatus } : {}),
       amount: {
         salesAmount: Number(r.Amt ?? 0),
         taxAmount: Number(r.TaxAmt ?? 0),
