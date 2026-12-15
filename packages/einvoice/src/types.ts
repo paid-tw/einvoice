@@ -68,6 +68,23 @@ export const InvoiceStatus = {
 } as const;
 export type InvoiceStatus = (typeof InvoiceStatus)[keyof typeof InvoiceStatus];
 
+/**
+ * MOF (財政部) upload status of an invoice as reported by a provider's query API.
+ * Optional on {@link QueryInvoiceResult}: omitted when the provider does not
+ * report upload status in its query response.
+ */
+export const InvoiceUploadStatus = {
+  /** 未上傳 / 待上傳 */
+  PENDING: "PENDING",
+  /** 上傳中 / 處理中 */
+  UPLOADING: "UPLOADING",
+  /** 已上傳 / 上傳成功 */
+  UPLOADED: "UPLOADED",
+  /** 上傳失敗 */
+  FAILED: "FAILED",
+} as const;
+export type InvoiceUploadStatus = (typeof InvoiceUploadStatus)[keyof typeof InvoiceUploadStatus];
+
 // ---------------------------------------------------------------------------
 // Shared value objects
 // ---------------------------------------------------------------------------
@@ -256,6 +273,8 @@ export interface QueryInvoiceResult {
   randomCode: string;
   orderId?: string;
   status: InvoiceStatus;
+  /** MOF upload status when reported by the provider (`PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`). */
+  uploadStatus?: InvoiceUploadStatus;
   amount: AmountSummary;
   buyer: Buyer;
   items: InvoiceItem[];
