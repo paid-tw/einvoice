@@ -226,6 +226,19 @@ res.invoiceNumber === orig.invoiceNumber; // true — reuses the original number
   已確認或紙本者則用 `voidAllowance` 作廢。
 - 實機測試以 `ECPAY_LIVE=1` 執行（預設使用 `ECPAY_SANDBOX`）。
 
+### 稅額、未稅品項（`vat=0`）與折讓金額
+
+- **未稅品項（`priceMode: "TAX_EXCLUSIVE"` / `vat="0"`）**：實測綠界測試環境（2026-12-16）顯示，
+  傳入 `vat="0"` 時綠界後端會**忽略請求中的 `ItemAmount`**，改依 `ItemPrice * 1.05` 重新計算並儲存品項單價與金額
+  （例如 `ItemPrice=333`、`SalesAmount=350` → 查詢結果儲存為 `ItemPrice: 349.65, ItemAmount: 349.65`，
+  而發票合計仍為 `IIS_Sales_Amount: 350`、`IIS_Tax_Amount: 17`）。因此本 SDK 不會自行將品項乘以 `1.05`，而是原樣送出。
+- **自訂營業稅額（`providerOptions.taxAmount`）**：若需指定送給綠界的 `TaxAmount`，可透過
+  `providerOptions: { taxAmount: 17 }` 明確傳入（不可與綠界 5% 試算誤差超過 1 元，否則回 `1200137` → `VALIDATION`）。
+  本 SDK 不會自動帶入 `amount.taxAmount`，因為 B2C 應稅呼叫端常傳 `taxAmount: 0`，直接送出會觸發 `1200137`。
+- **折讓金額拆分（`allowance()`）**：綠界 `/B2CInvoice/Allowance` 要求明細品項皆為**含稅**價格／金額
+  （傳未稅會回 `2000033`），且會忽略 `amount.salesAmount` / `amount.taxAmount`、由伺服器端計算銷售額與稅額。
+  若需取得綠界拆分後的未稅／稅額明細，請於開立折讓後呼叫 `getAllowanceList({ allowanceNumber })`。
+
 ## 授權條款
 
 MIT
