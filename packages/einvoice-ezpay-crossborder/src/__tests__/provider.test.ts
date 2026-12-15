@@ -545,4 +545,29 @@ describe("query", () => {
       testProvider().query({ invoiceNumber: "CC0", providerOptions: { randomCode: "0000" } }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+
+  it.each([
+    ["0", "PENDING"],
+    ["1", "UPLOADED"],
+    ["2", "UPLOADING"],
+    ["3", "FAILED"],
+    ["9", undefined],
+    [undefined, undefined],
+  ])("maps UploadStatus %j → uploadStatus %j", async (wire, expected) => {
+    server.use(
+      http.post(url(EZPAY_CB_ENDPOINTS.search.path), () =>
+        HttpResponse.json(
+          ceSuccess({
+            ...queryResult,
+            UploadStatus: wire,
+          }),
+        ),
+      ),
+    );
+    const res = await testProvider().query({
+      orderId: "ORDER_1",
+      providerOptions: { totalAmount: 105 },
+    });
+    expect(res.uploadStatus).toBe(expected);
+  });
 });

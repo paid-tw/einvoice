@@ -26,7 +26,13 @@ export type {
   SearchTracksInput,
 } from "./track.js";
 export type { EzpayResponse, EzpayResult, CarrierCheckResult } from "./client.js";
-export { createEzpayProvider, EzpayProvider, ezpayTaxType, ezpayTaxRate } from "./provider.js";
+export {
+  createEzpayProvider,
+  EzpayProvider,
+  ezpayTaxType,
+  ezpayTaxRate,
+  deriveEzpayUploadStatus,
+} from "./provider.js";
 export type { EzpayPendingInvoice, TriggerIssueInput, TriggerAllowanceInput } from "./provider.js";
 export {
   ezpayIssuePayloadSchema,

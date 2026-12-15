@@ -6,6 +6,7 @@ import {
   supports,
 } from "./capabilities.js";
 import { InvoiceError, InvoiceErrorCode, isInvoiceError } from "./errors.js";
+import { InvoiceUploadStatus } from "./index.js";
 import { MockProvider } from "./mock.js";
 import type { InvoiceProvider } from "./provider.js";
 
@@ -60,5 +61,14 @@ describe("capabilities", () => {
     expect(err.provider).toBe("partial");
     expect(err.capability).toBe(Capability.SCHEDULED_ISSUE);
     expect(err.message).toContain("SCHEDULED_ISSUE");
+  });
+
+  it("exports InvoiceUploadStatus enum values", () => {
+    expect(InvoiceUploadStatus).toEqual({
+      PENDING: "PENDING",
+      UPLOADING: "UPLOADING",
+      UPLOADED: "UPLOADED",
+      FAILED: "FAILED",
+    });
   });
 });

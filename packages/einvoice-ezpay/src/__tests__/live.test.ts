@@ -59,6 +59,7 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
     const res = await provider.query({ invoiceNumber, providerOptions: { randomNum: randomCode } });
     expect(res.amount.totalAmount).toBe(105);
     expect(res.status).toBe("ISSUED");
+    expect(res.uploadStatus).toBe("UPLOADED");
     expect(wireInvoiceStatus(res.raw)).toBe("1");
   });
 

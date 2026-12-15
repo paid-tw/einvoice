@@ -313,6 +313,34 @@ describe("query (GetIssue)", () => {
       .catch((e) => e);
     expect(err.code).toBe("NOT_FOUND");
   });
+
+  it.each([
+    ["0", undefined, "PENDING"],
+    ["1", "C", "UPLOADED"],
+    ["1", undefined, "UPLOADED"],
+    ["1", "P", "UPLOADING"],
+    ["1", "G", "UPLOADING"],
+    ["1", "E", "FAILED"],
+    ["9", undefined, undefined],
+    [undefined, undefined, undefined],
+  ])(
+    "maps IIS_Upload_Status %j + IIS_Turnkey_Status %j → uploadStatus %j",
+    async (upload, turnkey, expected) => {
+      server.use(
+        http.post(url(ECPAY_ENDPOINTS.getIssue), () =>
+          HttpResponse.json(
+            ecSuccess({
+              ...GET_OK,
+              ...(upload === undefined ? {} : { IIS_Upload_Status: upload }),
+              ...(turnkey === undefined ? {} : { IIS_Turnkey_Status: turnkey }),
+            }),
+          ),
+        ),
+      );
+      const res = await testProvider().query({ orderId: "ORDER_1" });
+      expect(res.uploadStatus).toBe(expected);
+    },
+  );
 });
 
 describe("transport errors", () => {

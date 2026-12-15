@@ -21,7 +21,8 @@ pnpm add @paid-tw/einvoice
 ## Exports
 
 - **Types** — `IssueInvoiceInput`, `AllowanceInput`, `Buyer`, `Carrier`,
-  `TaxType`, `PriceMode`, `InvoiceCategory`, `AmountSummary`, … and their results.
+  `TaxType`, `PriceMode`, `InvoiceCategory`, `InvoiceUploadStatus`, `AmountSummary`, … and their results.
+  `QueryInvoiceResult.uploadStatus` (`PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`) is an optional field populated by adapters whose query response reports MOF upload state (ECPay, ezPay, ezPay Cross-Border).
 - **`InvoiceProvider`** — the contract: `issue`, `void`, `allowance`,
   `voidAllowance`, `query`.
 - **`InvoiceError` / `InvoiceErrorCode` / `InvoiceErrorReason`** — normalized error
