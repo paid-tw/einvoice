@@ -120,7 +120,7 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     invoiceDate = res.invoiceDate;
   });
 
-  it("opens an allowance (allowance_issue) and queries it across all 3 SearchTypes", async () => {
+  it("opens an allowance (allowance_issue) and returns the AllowanceNo", async () => {
     const res = await provider.allowance({
       invoiceNumber,
       allowanceId: orderId,
@@ -131,7 +131,9 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     expect(res.allowanceNumber).toMatch(/^[A-Z]/);
     allowanceNumber = res.allowanceNumber;
     allowanceDate = res.allowanceDate;
+  });
 
+  it("queries the active allowance across all 3 SearchTypes (allowance_search)", async () => {
     const byNo = await provider.search.allowance({ allowanceNumber });
     expect(byNo.allowances[0]?.allowanceNumber).toBe(allowanceNumber);
     expect(byNo.allowances[0]?.amount).toEqual({
@@ -152,14 +154,16 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     expect(byAlDate.allowances.some((a) => a.allowanceNumber === allowanceNumber)).toBe(true);
   });
 
-  it("voids the allowance (allowanceInvalid) and queries it via allowance_invalid_search", async () => {
+  it("voids the allowance (allowanceInvalid)", async () => {
     const res = await provider.voidAllowance({
       invoiceNumber,
       allowanceNumber,
       reason: "測試作廢折讓",
     });
     expect(res.allowanceNumber).toBe(allowanceNumber);
+  });
 
+  it("queries the voided allowance via allowance_invalid_search (and allowance_search → NOT_FOUND)", async () => {
     // allowance_search only returns active allowances → INV20006 after voiding.
     await expect(provider.search.allowance({ allowanceNumber })).rejects.toMatchObject({
       code: "NOT_FOUND",
