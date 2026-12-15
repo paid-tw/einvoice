@@ -190,7 +190,9 @@ an unknown number returns "no invoice data" (查無發票資料) → `NOT_FOUND`
   2026-08-15). These envelope errors map by `TransCode`: `110` decrypt fail →
   `AUTH`/`credentials_invalid`, `115` not enabled/unknown merchant →
   `AUTH`/`not_enrolled`, `104` timestamp over 10 minutes →
-  `AUTH`/`stale_timestamp`; any other `TransCode ≠ 1` → `PROVIDER`. Also,
+  `AUTH`/`stale_timestamp`; any other `TransCode ≠ 1` → `PROVIDER`. Calling
+  too fast returns HTTP `403` (ECPay's integration notes: slow down and wait 30
+  minutes) → `PROVIDER`/`rate_limited`. Also,
   `RqHeader.Revision` is documented as required but the API accepts requests
   without it — this SDK omits it.
 

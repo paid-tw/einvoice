@@ -200,7 +200,8 @@ res.invoiceNumber === orig.invoiceNumber; // true — reuses the original number
   以 `TransCode` 建表對應：`110` 解密失敗 → `AUTH`/`credentials_invalid`、
   `115` 功能尚未開通（特店不存在或未啟用）→ `AUTH`/`not_enrolled`、
   `104` Timestamp 偏移超過 10 分鐘 → `AUTH`/`stale_timestamp`，
-  其餘 `TransCode ≠ 1` 為 `PROVIDER`。另外 `RqHeader.Revision` 文件標必填，
+  其餘 `TransCode ≠ 1` 為 `PROVIDER`。呼叫太快時綠界回 HTTP `403`（官方「介接注意事項」：
+  降低速度並等 30 分鐘再呼叫）→ `PROVIDER`/`rate_limited`。另外 `RqHeader.Revision` 文件標必填，
   實測不帶也會成功，本 SDK 不送。
 
 - **產品服務別**：透過 `providerOptions: { productServiceId: "A00001" }` 傳入

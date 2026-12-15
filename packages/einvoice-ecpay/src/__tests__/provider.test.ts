@@ -361,4 +361,15 @@ describe("transport errors", () => {
       rawCode: "500",
     });
   });
+
+  it("maps HTTP 403 (calling too fast) to PROVIDER / rate_limited", async () => {
+    server.use(
+      http.post(url(ECPAY_ENDPOINTS.issue), () => new HttpResponse("<html/>", { status: 403 })),
+    );
+    await expect(testProvider().issue(issueInput())).rejects.toMatchObject({
+      code: "PROVIDER",
+      reason: "rate_limited",
+      rawCode: "403",
+    });
+  });
 });

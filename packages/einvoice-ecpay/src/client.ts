@@ -77,6 +77,19 @@ export async function ecpayRequest(
     });
   }
 
+  // HTTP 403 = calling too fast. ECPay's integration notes (介接注意事項) ask the
+  // caller to slow down and wait 30 minutes before calling again, so surface it
+  // as back-pressure instead of a generic non-JSON PROVIDER error.
+  if (res.status === 403) {
+    throw new InvoiceError("ECPay rate limit hit (HTTP 403); wait 30 minutes before retrying", {
+      provider: "ecpay",
+      code: InvoiceErrorCode.PROVIDER,
+      reason: InvoiceErrorReason.RATE_LIMITED,
+      rawCode: "403",
+      rawMessage: "HTTP 403",
+    });
+  }
+
   let envelope: EcpayEnvelope;
   try {
     envelope = (await res.json()) as EcpayEnvelope;
