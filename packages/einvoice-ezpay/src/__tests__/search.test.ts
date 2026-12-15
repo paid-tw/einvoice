@@ -101,6 +101,12 @@ describe("provider.search.voidedInvoice (invoice_invalid_search)", () => {
     await expect(
       testProvider().search.voidedInvoice({ invoiceNumber: "FF00001171", invoiceDate: "bad" }),
     ).rejects.toMatchObject({ code: "VALIDATION", provider: "ezpay" });
+    await expect(
+      testProvider().search.voidedInvoice({
+        invoiceNumber: "FF00001171",
+        invoiceDate: new Date("invalid"),
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "ezpay" });
 
     server.use(
       http.post(url(EZPAY_ENDPOINTS.invalidSearch.path), () =>
@@ -271,6 +277,9 @@ describe("provider.search.allowance (allowance_search)", () => {
     await expect(
       p.search.allowance({ invoiceNumber: "FF00001172", date: "bad-date" }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      p.search.allowance({ invoiceNumber: "FF00001172", date: new Date("invalid") }),
+    ).rejects.toMatchObject({ code: "VALIDATION", provider: "ezpay" });
     await expect(p.search.allowance({ allowanceNumber: "A1", page: 0 })).rejects.toMatchObject({
       code: "VALIDATION",
     });

@@ -242,6 +242,7 @@ function toAmountSummary(record: Record<string, unknown>): AmountSummary {
 
 function toYmdDate(value: string | Date): string {
   if (typeof value === "string") return value;
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) return "";
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(value);
 }
 
