@@ -54,4 +54,14 @@ describe("ezpayRequest transport errors", () => {
     });
     expect(res.status).toBe("SUCCESS");
   });
+
+  it.each(["", undefined])("normalizes empty/missing Result (%j) to {}", async (rawResult) => {
+    server.use(
+      http.post(url, () =>
+        HttpResponse.json({ Status: "SUCCESS", Message: "ok", Result: rawResult }),
+      ),
+    );
+    const res = await post();
+    expect(res.result).toEqual({});
+  });
 });
