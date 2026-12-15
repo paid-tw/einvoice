@@ -40,6 +40,17 @@ import { createEcpayProvider, ECPAY_SANDBOX } from "@paid-tw/einvoice-ecpay";
 const invoices = createEcpayProvider({ ...ECPAY_SANDBOX, mode: "TEST" }); // merchant (特店) 2000132 — never use in production
 ```
 
+> **The public sandbox merchant (`2000132`) requires `ProductServiceID`.**
+> ECPay added "product/service categories" (multiple tracks under B2C) on
+> 2024-06-18. All usable tracks on the public sandbox merchant are bound to a
+> `ProductServiceID`, so issuing without it returns `5070350` (查無可使用字軌或發票號碼) —
+> easily mistaken for exhausted sandbox numbers. Pass the named option
+> `providerOptions.productServiceId`:
+>
+> ```ts
+> await invoices.issue({ /* … */, providerOptions: { productServiceId: "A00001" } });
+> ```
+
 ## How it works (verified live on stage)
 
 | Concern | Detail |
@@ -183,7 +194,14 @@ an unknown number returns "no invoice data" (查無發票資料) → `NOT_FOUND`
   blocked by allowance) are pinned code-first because their live messages
   defeat keyword matching; the rest classify by `RtnMsg` keywords (ECPay's
   `RtnCode` ranges are inconsistent — the message is the reliable signal);
-  `undefined` when unknown.
+  `undefined` when unknown. In addition, track-availability errors are mapped
+  distinctly from missing-invoice errors: `5070350` (查無可使用字軌或發票號碼) →
+  `NUMBER_EXHAUSTED` and `1200129` (查無字軌分類管理資料, invalid
+  `productServiceId`) → `VALIDATION` (not `NOT_FOUND`).
+
+- **ProductServiceID**: pass `providerOptions: { productServiceId: "A00001" }`
+  (maps to ECPay `ProductServiceID`). Required on the public sandbox merchant;
+  otherwise `issue()` returns `5070350` (see above).
 
 - **Transport-layer errors**: a wrong HashKey/HashIV never reaches the business
   layer — the envelope returns `TransCode 110` (HTTP 500, live-verified
