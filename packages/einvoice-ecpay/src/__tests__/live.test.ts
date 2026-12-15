@@ -11,6 +11,8 @@ import { createEcpayProvider } from "../provider.js";
  */
 const live = process.env.ECPAY_LIVE === "1";
 const LIVE_OPTS = { retry: 2 } as const;
+const taipeiDate = (d: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
 
 function provider() {
   return createEcpayProvider({
@@ -45,7 +47,7 @@ describe.skipIf(!live)("ECPay live (stage) — issue → query → void", LIVE_O
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
     expect(res.randomCode).toMatch(/^\d{4}$/);
     invoiceNumber = res.invoiceNumber;
-    invoiceDate = res.invoiceDate.toISOString().slice(0, 10);
+    invoiceDate = taipeiDate(res.invoiceDate);
   });
 
   it("sends an issue notification (InvoiceNotify, stage validates but won't deliver)", async () => {
@@ -90,7 +92,7 @@ describe.skipIf(!live)("ECPay live (stage) — issue → query → void", LIVE_O
         allowanceId: oid,
         items: [{ description: "整合測試商品", quantity: 2, unitPrice: 50, amount: 100 }],
         amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
-        providerOptions: { invoiceDate: oinv.invoiceDate.toISOString().slice(0, 10) },
+        providerOptions: { invoiceDate: taipeiDate(oinv.invoiceDate) },
       },
       { notifyMail: "test@example.com", customerName: "測試" },
     );
@@ -250,7 +252,7 @@ describe.skipIf(!live)("ECPay live (stage) — 發票列印", LIVE_OPTS, () => {
       priceMode: "TAX_INCLUSIVE",
       providerOptions: { productServiceId: "A00001" },
     });
-    const date = paper.invoiceDate.toISOString().slice(0, 10);
+    const date = taipeiDate(paper.invoiceDate);
     const u = await p.getPrintUrl({
       invoiceNumber: paper.invoiceNumber,
       invoiceDate: date,
@@ -264,7 +266,7 @@ describe.skipIf(!live)("ECPay live (stage) — 發票列印", LIVE_OPTS, () => {
     await expect(
       p.getPrintUrl({
         invoiceNumber: carrier.invoiceNumber,
-        invoiceDate: carrier.invoiceDate.toISOString().slice(0, 10),
+        invoiceDate: taipeiDate(carrier.invoiceDate),
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
@@ -397,8 +399,6 @@ describe.skipIf(!live)("ECPay live (stage) — 查詢財政部配號", LIVE_OPTS
 
 describe.skipIf(!live)("ECPay live (stage) — 錯誤碼對應 (issue #3)", LIVE_OPTS, () => {
   const p = provider();
-  const taipeiDate = (d: Date) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
 
   // Regression for the exact wire responses recorded 2026-08-01. These assert the
   // *normalized* mapping (code + reason), which synthetic doc fixtures miss because
