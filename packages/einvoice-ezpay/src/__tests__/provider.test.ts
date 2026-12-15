@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { IssueInvoiceInput } from "@paid-tw/einvoice";
-import { EZPAY_ENDPOINTS } from "../index.js";
+import { isInvoiceError, type IssueInvoiceInput } from "@paid-tw/einvoice";
+import { EZPAY_ENDPOINTS, ezpayErrorHint } from "../index.js";
 import { decryptPostData } from "../crypto.js";
 import {
   BASE,
@@ -347,7 +347,42 @@ describe("void (invoice_invalid)", () => {
       provider: "ezpay",
     });
     expect((caught as { reason?: unknown }).reason).toBeUndefined();
+    expect(isInvoiceError(caught)).toBe(true);
+    if (isInvoiceError(caught)) {
+      expect("reason" in caught.toJSON()).toBe(false);
+    }
   });
+
+  it.each([
+    ["LIB10005", "發票已作廢過", "CONFLICT", "already_voided"],
+    ["LIB10007", "無法作廢(已折讓)", "CONFLICT", "void_blocked_by_allowance"],
+    ["LIB10008", "超過可作廢期限", "CONFLICT", "past_deadline"],
+    ["LIB10009", "發票已開立，但未上傳至財政部，無法作廢", "CONFLICT", "retry_later"],
+    ["LIB10014", "24小時內重複發送作廢請求", "PROVIDER", "rate_limited"],
+  ] as const)(
+    "void() normalizes state error %s → %s / %s",
+    async (rawCode, msg, expectedCode, expectedReason) => {
+      server.use(
+        http.post(url(EZPAY_ENDPOINTS.void), () => HttpResponse.json(ezError(rawCode, msg))),
+      );
+      let caught: unknown;
+      try {
+        await testProvider().void({ invoiceNumber: "DS1", reason: "x" });
+      } catch (e) {
+        caught = e;
+      }
+      expect(isInvoiceError(caught)).toBe(true);
+      if (isInvoiceError(caught)) {
+        expect(caught.code).toBe(expectedCode);
+        expect(caught.reason).toBe(expectedReason);
+        expect(caught.rawCode).toBe(rawCode);
+        expect(caught.toJSON().reason).toBe(expectedReason);
+        if (rawCode === "LIB10009") {
+          expect(ezpayErrorHint(caught)).toBeUndefined();
+        }
+      }
+    },
+  );
 });
 
 describe("觸發開立 (issuePending → triggerIssue)", () => {
