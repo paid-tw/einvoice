@@ -227,6 +227,27 @@ describe("issue response CheckCode verification", () => {
     expect(err.rawCode).toBe("CHECKCODE_MISMATCH");
   });
 
+  it("reports the TotalAmt ezPay issued (CheckCode-verified), not the one sent", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(ezSuccess(withCheckCode({ ...ISSUE_OK, TotalAmt: "106" }))),
+      ),
+    );
+    const res = await testProvider().issue(issueInput());
+    expect(res.totalAmount).toBe(106);
+  });
+
+  it("falls back to the sent total when the response has no TotalAmt", async () => {
+    const { TotalAmt: _omit, ...noTotal } = ISSUE_OK;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(ezSuccess({ ...noTotal, CheckCode: undefined })),
+      ),
+    );
+    const res = await testProvider().issue(issueInput());
+    expect(res.totalAmount).toBe(105);
+  });
+
   it("detects payload tampering (mutated TotalAmt invalidates the CheckCode)", async () => {
     // valid CheckCode for the original, but a swapped TotalAmt → mismatch.
     server.use(

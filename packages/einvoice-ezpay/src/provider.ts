@@ -263,7 +263,9 @@ export class EzpayProvider implements InvoiceProvider {
       invoiceDate: parseEzpayDate(result.CreateTime),
       randomCode: String(result.RandomNum ?? ""),
       orderId: parsed.orderId,
-      totalAmount: parsed.amount.totalAmount,
+      // The TotalAmt ezPay echoes is covered by the CheckCode verified above —
+      // report what was issued, not what was sent (same as issuePending).
+      totalAmount: Number(result.TotalAmt ?? parsed.amount.totalAmount),
       status: InvoiceStatus.ISSUED,
       raw,
     };
