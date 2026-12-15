@@ -457,6 +457,16 @@ describe.skipIf(!live)("ECPay live (stage) — 錯誤碼對應 (issue #3)", LIVE
     // The critical assertion: the trailing 作廢 in the real message must NOT win.
     expect(err.reason).toBe("void_blocked_by_allowance");
   });
+
+  it("1200129 查無字軌分類管理資料 (invalid productServiceId) → VALIDATION (not NOT_FOUND)", async () => {
+    const orderId = `E35${Date.now()}`;
+    const err = await p
+      .issue({ ...carrierIssue(orderId), providerOptions: { productServiceId: "ZZ999" } })
+      .catch((e) => e);
+    expect(err.rawCode).toBe("1200129");
+    expect(err.code).toBe("VALIDATION");
+    expect(err.reason).toBeUndefined();
+  });
 });
 
 describe.skipIf(!live)("ECPay live (stage) — transport-layer 錯誤對應", LIVE_OPTS, () => {

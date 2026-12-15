@@ -7,6 +7,9 @@ describe("mapEcpayError (keyword-based, ECPay RtnMsg)", () => {
     [1600003, "無發票號碼資料", "NOT_FOUND"],
     [4000001, "不存在此交易單號", "NOT_FOUND"], // unknown Tsr (edit/trigger/cancel)
     [1100040, "發票字軌已用完", "NUMBER_EXHAUSTED"],
+    [5070350, "B2C開立發票 查無可使用字軌或發票號碼", "NUMBER_EXHAUSTED"],
+    [0, "查無可使用字軌或發票號碼", "NUMBER_EXHAUSTED"],
+    [1200129, "查無字軌分類管理資料", "VALIDATION"],
     [0, "發票已作廢過", "CONFLICT"],
     [5070450, "該發票已被折讓過，無法直接作廢發票", "CONFLICT"], // void blocked by an allowance
     [2000063, "該折讓單已作廢過，請確認", "CONFLICT"], // re-void an allowance
@@ -84,6 +87,8 @@ describe("ecpayErrorReason (action-oriented axis, RtnMsg keywords)", () => {
     expect(ecpayErrorReason("驗證發票金額發現錯誤，與商品合計金額不符")).toBeUndefined();
     expect(ecpayErrorReason("查無發票資料，請重新確認")).toBeUndefined();
     expect(ecpayErrorReason("發票字軌已用完")).toBeUndefined(); // code NUMBER_EXHAUSTED covers it
+    expect(ecpayErrorReason("查無可使用字軌或發票號碼", 5070350)).toBeUndefined();
+    expect(ecpayErrorReason("查無字軌分類管理資料", 1200129)).toBeUndefined();
     expect(ecpayErrorReason("")).toBeUndefined();
     expect(ecpayErrorReason()).toBeUndefined();
   });
