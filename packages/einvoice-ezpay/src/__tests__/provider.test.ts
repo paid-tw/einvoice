@@ -810,6 +810,34 @@ describe("allowance / voidAllowance / query", () => {
     expect(p?.ItemTaxAmt).toBe("5|0");
   });
 
+  it("puts allowance taxAmount on the last line when taxable weight is zero", async () => {
+    let p: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowance), async ({ request }) => {
+        p = parsePostData(await request.text()).params;
+        return HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            AllowanceNo: "A1",
+            InvoiceNumber: "DS1",
+            CheckCode: "X",
+          }),
+        );
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "DS12223139",
+      allowanceId: "ORDER_1",
+      items: [
+        { description: "免稅 A", quantity: 1, unitPrice: 50, amount: 50, taxType: "TAX_FREE" },
+        { description: "零稅 B", quantity: 1, unitPrice: 50, amount: 50, taxType: "ZERO_RATED" },
+      ],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+      providerOptions: { merchantOrderNo: "ORDER_1" },
+    });
+    expect(p?.ItemTaxAmt).toBe("0|5");
+  });
+
   it("voidAllowance posts AllowanceNo + InvalidReason", async () => {
     let p: Record<string, string> | undefined;
     server.use(

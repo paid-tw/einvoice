@@ -109,4 +109,34 @@ describe("validateLoveCode (checkLoveCode)", () => {
     expect(err.code).toBe("PROVIDER");
     expect(err.rawCode).toBe("502");
   });
+
+  it("honors timeoutMs, empty error Message fallback, and CBC10003/CBC10004 codes", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.checkBarcode), () =>
+        HttpResponse.json(ezCarrierSuccess({ CellphoneBarcode: "/ABC1234", IsExist: "Y" })),
+      ),
+    );
+    expect(await testProvider({ timeoutMs: 5000 }).validateMobileBarcode("/ABC1234")).toBe(true);
+
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.checkLoveCode), () =>
+        HttpResponse.json({ Status: "CBC10003", Message: "" }),
+      ),
+    );
+    await expect(testProvider().validateLoveCode("8585")).rejects.toMatchObject({
+      code: "PROVIDER",
+      rawCode: "CBC10003",
+      message: "ezPay returned an error",
+    });
+
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.checkLoveCode), () =>
+        HttpResponse.json(ezError("CBC10004", "財政部大平台網路連線異常")),
+      ),
+    );
+    await expect(testProvider().validateLoveCode("8585")).rejects.toMatchObject({
+      code: "NETWORK",
+      rawCode: "CBC10004",
+    });
+  });
 });
