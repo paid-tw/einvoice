@@ -58,6 +58,30 @@ move.
 
 Inputs are validated against the shared schema first; failures throw `InvoiceError` (code `VALIDATION`). ezPay only supports TWD — a non-TWD `currency` is rejected before sending (`UNSUPPORTED`).
 
+### Line amounts: tax-exclusive for B2B, tax-inclusive for B2C
+
+The ezPay manual defines `ItemPrice` / `ItemAmt` on `invoice_issue` as
+**tax-exclusive for B2B (buyer has a UBN) and tax-inclusive for B2C**. Both
+`issue()` and `issuePending()` send `items[].unitPrice` / `items[].amount`
+**as given — they do not convert them by `priceMode`** — so pass tax-exclusive
+lines for B2B taxable invoices and tax-inclusive lines for B2C taxable invoices
+yourself (zero-rated / tax-free invoices have zero tax, so both are equal;
+`amount.salesAmount` / `taxAmount` / `totalAmount` are unaffected). Verified live on
+`cinv` (2026-12-16): ezPay does not reject mismatched line amounts — it records them
+verbatim in `ItemDetail` / `QRcodeL`, leaving line totals out of sync with
+`Amt` (B2B) or `TotalAmt` (B2C):
+
+```ts
+// B2B: 1,050 TWD including tax → lines carry the tax-exclusive 1,000
+await invoices.issue({
+  // ...
+  buyer: { ubn: "12345678", name: "Example Co., Ltd." },
+  items: [{ description: "Service fee", quantity: 1, unitPrice: 1000, amount: 1000 }],
+  amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+  priceMode: "TAX_EXCLUSIVE",
+});
+```
+
 ## Trigger-issue / trigger-allowance (觸發開立 / 觸發折讓) — two-phase, ezPay-specific
 
 Beyond immediate issue, ezPay supports holding an invoice/allowance and

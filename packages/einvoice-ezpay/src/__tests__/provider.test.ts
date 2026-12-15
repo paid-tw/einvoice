@@ -201,6 +201,150 @@ describe("issue (invoice_issue)", () => {
       { code: "VALIDATION", provider: "ezpay" },
     );
   });
+
+  it("forwards ItemPrice/ItemAmt verbatim across issue/issuePending, B2B/B2C, priceMode, and tax types", async () => {
+    const captured: Array<Record<string, string>> = [];
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), async ({ request }) => {
+        captured.push(parsePostData(await request.text()).params);
+        return HttpResponse.json(ezSuccess(withCheckCode(ISSUE_OK)));
+      }),
+    );
+
+    const b2bBuyer = { ubn: "28080623", name: "光貿科技股份有限公司" };
+    const p = testProvider();
+
+    // 1. issue() B2B + TAX_EXCLUSIVE (canonical)
+    await p.issue(
+      issueInput({
+        buyer: b2bBuyer,
+        items: [{ description: "服務費", quantity: 1, unitPrice: 1000, amount: 1000 }],
+        amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+        priceMode: "TAX_EXCLUSIVE",
+      }),
+    );
+    // 2. issue() B2B + TAX_INCLUSIVE (verbatim, not converted)
+    await p.issue(
+      issueInput({
+        buyer: b2bBuyer,
+        items: [{ description: "服務費", quantity: 1, unitPrice: 1000, amount: 1000 }],
+        amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+        priceMode: "TAX_INCLUSIVE",
+      }),
+    );
+    // 3. issue() B2C + TAX_INCLUSIVE (canonical)
+    await p.issue(
+      issueInput({
+        items: [{ description: "商品", quantity: 1, unitPrice: 105, amount: 105 }],
+        amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+        priceMode: "TAX_INCLUSIVE",
+      }),
+    );
+    // 4. issue() B2C + TAX_EXCLUSIVE (verbatim, not converted)
+    await p.issue(
+      issueInput({
+        items: [{ description: "商品", quantity: 1, unitPrice: 105, amount: 105 }],
+        amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+        priceMode: "TAX_EXCLUSIVE",
+      }),
+    );
+    // 5. issuePending() (Status=0) B2B + TAX_INCLUSIVE (verbatim, not converted)
+    await p.issuePending(
+      issueInput({
+        buyer: b2bBuyer,
+        items: [{ description: "保留服務", quantity: 1, unitPrice: 1000, amount: 1000 }],
+        amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+        priceMode: "TAX_INCLUSIVE",
+      }),
+    );
+    // 6. Multi-item B2B
+    await p.issue(
+      issueInput({
+        buyer: b2bBuyer,
+        items: [
+          { description: "品項A", quantity: 1, unitPrice: 400, amount: 400 },
+          { description: "品項B", quantity: 1, unitPrice: 600, amount: 600 },
+        ],
+        amount: { salesAmount: 1000, taxAmount: 50, totalAmount: 1050 },
+        priceMode: "TAX_INCLUSIVE",
+      }),
+    );
+    // 7. Zero-rated B2B (tax is 0)
+    await p.issue(
+      issueInput({
+        buyer: b2bBuyer,
+        taxType: "ZERO_RATED",
+        items: [{ description: "外銷", quantity: 1, unitPrice: 1000, amount: 1000 }],
+        amount: { salesAmount: 1000, taxAmount: 0, totalAmount: 1000 },
+        priceMode: "TAX_INCLUSIVE",
+        providerOptions: { CustomsClearance: "1" },
+      }),
+    );
+    // 8. Tax-free B2B (tax is 0)
+    await p.issue(
+      issueInput({
+        buyer: b2bBuyer,
+        taxType: "TAX_FREE",
+        items: [{ description: "免稅品", quantity: 1, unitPrice: 1000, amount: 1000 }],
+        amount: { salesAmount: 1000, taxAmount: 0, totalAmount: 1000 },
+        priceMode: "TAX_EXCLUSIVE",
+      }),
+    );
+
+    expect(captured[0]).toMatchObject({
+      Status: "1",
+      Category: "B2B",
+      ItemPrice: "1000",
+      ItemAmt: "1000",
+    });
+    expect(captured[1]).toMatchObject({
+      Status: "1",
+      Category: "B2B",
+      ItemPrice: "1000",
+      ItemAmt: "1000",
+    });
+    expect(captured[2]).toMatchObject({
+      Status: "1",
+      Category: "B2C",
+      ItemPrice: "105",
+      ItemAmt: "105",
+    });
+    expect(captured[3]).toMatchObject({
+      Status: "1",
+      Category: "B2C",
+      ItemPrice: "105",
+      ItemAmt: "105",
+    });
+    expect(captured[4]).toMatchObject({
+      Status: "0",
+      Category: "B2B",
+      ItemPrice: "1000",
+      ItemAmt: "1000",
+    });
+    expect(captured[5]).toMatchObject({
+      Status: "1",
+      Category: "B2B",
+      ItemPrice: "400|600",
+      ItemAmt: "400|600",
+      Amt: "1000",
+      TaxAmt: "50",
+      TotalAmt: "1050",
+    });
+    expect(captured[6]).toMatchObject({
+      Category: "B2B",
+      TaxType: "2",
+      TaxAmt: "0",
+      ItemPrice: "1000",
+      ItemAmt: "1000",
+    });
+    expect(captured[7]).toMatchObject({
+      Category: "B2B",
+      TaxType: "3",
+      TaxAmt: "0",
+      ItemPrice: "1000",
+      ItemAmt: "1000",
+    });
+  });
 });
 
 describe("issue response CheckCode verification", () => {
