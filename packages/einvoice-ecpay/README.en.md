@@ -237,6 +237,26 @@ an unknown number returns "no invoice data" (查無發票資料) → `NOT_FOUND`
   void a confirmed/paper one with `voidAllowance`.
 - Live tests run with `ECPAY_LIVE=1` (defaulting to `ECPAY_SANDBOX`).
 
+### Tax amount, tax-exclusive items (`vat=0`), and allowance amounts
+
+- **Tax-exclusive items (`priceMode: "TAX_EXCLUSIVE"` / `vat="0"`)**: Live
+  verification on ECPay stage (2026-12-16) confirmed that when `vat="0"`, ECPay's
+  backend ignores the caller's `ItemAmount` and stores `ItemPrice * 1.05` for
+  both `ItemPrice` and `ItemAmount` (e.g. `ItemPrice=333`, `SalesAmount=350` →
+  `GetIssue` stores `ItemPrice: 349.65, ItemAmount: 349.65` with invoice totals
+  `IIS_Sales_Amount: 350`, `IIS_Tax_Amount: 17`). Accordingly, this SDK passes
+  `items[].unitPrice` and `items[].amount` verbatim without multiplying by `1.05`.
+- **Opt-in `TaxAmount` (`providerOptions.taxAmount`)**: Pass
+  `providerOptions: { taxAmount: 17 }` to explicitly forward `TaxAmount` on
+  `Issue` (must be within ±1 TWD of ECPay's 5% calculation, or ECPay rejects
+  with `1200137` → `VALIDATION`). It is not forwarded automatically from
+  `amount.taxAmount` because B2C taxable callers commonly pass `taxAmount: 0`.
+- **Allowance tax split (`allowance()`)**: ECPay's `/B2CInvoice/Allowance`
+  requires tax-inclusive item prices/amounts (`2000033` if untaxed), ignores
+  `amount.salesAmount` / `amount.taxAmount`, and computes the tax split
+  server-side. Call `getAllowanceList({ allowanceNumber })` after issuing the
+  allowance to read ECPay's computed sales/tax split.
+
 ## License
 
 MIT

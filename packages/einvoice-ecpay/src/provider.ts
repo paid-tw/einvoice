@@ -870,6 +870,11 @@ export class EcpayProvider implements InvoiceProvider {
       CarrierNum: carrier?.code ?? "",
       TaxType: ecpayTaxType(parsed.taxType),
       SalesAmount: parsed.amount.totalAmount, // 含稅總額
+      // 營業稅額 (optional): ECPay computes tax server-side when omitted.
+      // Opt-in only — do not auto-send amount.taxAmount because B2C taxable
+      // callers commonly pass taxAmount: 0 and ECPay rejects >1 TWD drift (1200137).
+      // Still overridable via providerOptions.data.
+      ...(opts.taxAmount !== undefined ? { TaxAmount: opts.taxAmount as number } : {}),
       InvoiceRemark: parsed.remark ?? "",
       Items: toEcpayItems(parsed.items, parsed.providerOptions, parsed.taxType),
       InvType: parsed.taxType === "SPECIAL" ? "08" : "07",
