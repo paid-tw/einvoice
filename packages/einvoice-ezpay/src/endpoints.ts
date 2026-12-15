@@ -12,6 +12,9 @@ export const ENDPOINTS = {
   allowanceTouch: { path: "/Api/allowance_touch_issue", version: "1.0" },
   voidAllowance: { path: "/Api/allowanceInvalid", version: "1.0" },
   search: { path: "/Api/invoice_search", version: "1.3" },
+  invalidSearch: { path: "/Api/invoice_invalid_search", version: "1.0" },
+  allowanceSearch: { path: "/Api/allowance_search", version: "1.0" },
+  allowanceInvalidSearch: { path: "/Api/allowance_invalid_search", version: "1.0" },
   checkBarcode: { path: "/Api_inv_application/checkBarCode", version: "1.0" },
   checkLoveCode: { path: "/Api_inv_application/checkLoveCode", version: "1.0" },
   // 字軌管理 (EZP_Track 1.0.0): keyed by CompanyID_ (會員編號), not MerchantID_.
