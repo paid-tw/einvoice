@@ -147,6 +147,7 @@ describe("ezpayErrorReason (action-oriented axis)", () => {
     ["LIB10005", "already_voided"], // 發票已作廢過
     ["LIB10007", "void_blocked_by_allowance"], // 已折讓無法作廢 → fall back to allowance
     ["LIB10008", "past_deadline"], // 超過可作廢期限
+    ["LIB10009", "retry_later"], // 未上傳至財政部無法作廢 → 上傳後再作廢
     ["LIB10014", "rate_limited"], // 24h 內重複作廢請求
     // carrier / donation registry lookups
     ["API10002", "carrier_not_registered"], // 查無條碼/愛心碼

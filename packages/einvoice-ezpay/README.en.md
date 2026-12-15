@@ -134,9 +134,14 @@ and production environments are separate hosts with separate registrations,
 and the hint says so.
 
 For programmatic branching (instead of display), use the normalized `reason`
-field on `InvoiceError` (e.g. `duplicate_order` / `void_blocked_by_allowance`),
-or look it up directly with `ezpayErrorReason(rawCode)` — no need to maintain
-your own raw-code table at the call site.
+field on `InvoiceError` (e.g. `duplicate_order` / `void_blocked_by_allowance` /
+`retry_later`), or look it up directly with `ezpayErrorReason(rawCode)` — no need
+to maintain your own raw-code table at the call site.
+
+`retry_later` currently maps `LIB10009` (the invoice is issued but not yet
+uploaded to the MOF, so it cannot be voided): the same void succeeds once ezPay
+has uploaded it, so queue a retry rather than treating it as a conflict that
+needs a person.
 
 ## 字軌 management (`provider.track`, ezPay-specific)
 
