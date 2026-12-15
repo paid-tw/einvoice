@@ -35,6 +35,7 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
 
   let invoiceNumber: string;
   let randomCode: string;
+  let invoiceDate: Date;
   const orderId = `IT${Date.now()}`;
 
   it("issues a real B2C invoice (AES + response CheckCode verified end-to-end)", async () => {
@@ -53,6 +54,7 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
     expect(res.totalAmount).toBe(105);
     invoiceNumber = res.invoiceNumber;
     randomCode = res.randomCode;
+    invoiceDate = res.invoiceDate;
   });
 
   it("queries the issued invoice (SearchType 0: invoice + random)", async () => {
@@ -75,6 +77,19 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
     expect(wireInvoiceStatus(res.raw)).toBe("2");
     expect(res.status).toBe("VOIDED");
   });
+
+  it("queries the voided invoice via invoice_invalid_search (and NOT_FOUND for unknown)", async () => {
+    const res = await provider.search.voidedInvoice({ invoiceNumber, invoiceDate });
+    expect(res.invoiceNumber).toBe(invoiceNumber);
+    expect(res.reason).toBe("整合測試作廢");
+    expect(res.totalAmount).toBe(105);
+    expect(res.invalidDate).toBeInstanceOf(Date);
+    expect(res.buyerUbn).toBeUndefined();
+
+    await expect(
+      provider.search.voidedInvoice({ invoiceNumber: "ZZ00000000", invoiceDate }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND", rawCode: "INV20006" });
+  });
 });
 
 describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
@@ -87,7 +102,9 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
 
   const orderId = `AL${Date.now()}`;
   let invoiceNumber: string;
+  let invoiceDate: Date;
   let allowanceNumber: string;
+  let allowanceDate: Date;
 
   it("issues a B2B invoice to credit", async () => {
     const res = await provider.issue({
@@ -100,9 +117,10 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     });
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
     invoiceNumber = res.invoiceNumber;
+    invoiceDate = res.invoiceDate;
   });
 
-  it("opens an allowance (allowance_issue) and returns the AllowanceNo", async () => {
+  it("opens an allowance (allowance_issue) and queries it across all 3 SearchTypes", async () => {
     const res = await provider.allowance({
       invoiceNumber,
       allowanceId: orderId,
@@ -112,15 +130,53 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     });
     expect(res.allowanceNumber).toMatch(/^[A-Z]/);
     allowanceNumber = res.allowanceNumber;
+    allowanceDate = res.allowanceDate;
+
+    const byNo = await provider.search.allowance({ allowanceNumber });
+    expect(byNo.allowances[0]?.allowanceNumber).toBe(allowanceNumber);
+    expect(byNo.allowances[0]?.amount).toEqual({
+      salesAmount: 100,
+      taxAmount: 5,
+      totalAmount: 105,
+    });
+    expect(byNo.allowances[0]?.items).toHaveLength(1);
+
+    const byInvDate = await provider.search.allowance({ invoiceNumber, date: invoiceDate });
+    expect(byInvDate.allowances.some((a) => a.allowanceNumber === allowanceNumber)).toBe(true);
+
+    const byAlDate = await provider.search.allowance({
+      invoiceNumber,
+      date: allowanceDate,
+      dateType: "ALLOWANCE",
+    });
+    expect(byAlDate.allowances.some((a) => a.allowanceNumber === allowanceNumber)).toBe(true);
   });
 
-  it("voids the allowance (allowanceInvalid)", async () => {
+  it("voids the allowance (allowanceInvalid) and queries it via allowance_invalid_search", async () => {
     const res = await provider.voidAllowance({
       invoiceNumber,
       allowanceNumber,
       reason: "測試作廢折讓",
     });
     expect(res.allowanceNumber).toBe(allowanceNumber);
+
+    // allowance_search only returns active allowances → INV20006 after voiding.
+    await expect(provider.search.allowance({ allowanceNumber })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      rawCode: "INV20006",
+    });
+
+    const voided = await provider.search.voidedAllowance({ invoiceNumber, allowanceNumber });
+    expect(voided.allowanceNumber).toBe(allowanceNumber);
+    expect(voided.invoiceNumber).toBe(invoiceNumber);
+    expect(voided.reason).toBe("測試作廢折讓");
+    expect(voided.amount).toEqual({ salesAmount: 100, taxAmount: 5, totalAmount: 105 });
+    expect(voided.buyerUbn).toBe("28080623");
+    expect(voided.invalidDate).toBeInstanceOf(Date);
+
+    await expect(
+      provider.search.voidedAllowance({ invoiceNumber, allowanceNumber: "A000000000000000" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND", rawCode: "INV20006" });
   });
 });
 
