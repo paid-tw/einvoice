@@ -183,6 +183,33 @@ const tracks = await invoices.track.search({ year: 115, term: 6 });
 手冊未列的 `Flag=3` 實測為用畢（剩餘 0 張），對應 `status: "EXHAUSTED"`；停用後 ezPay 回報的結束號碼會等於起始號碼。
 ezPay 不會檢查字軌是否真為財政部配給本營業人的號碼，送出前請自行確認。
 
+## 進階查詢（`provider.search`，ezPay 特有）
+
+除了統一介面的 `query()`（對應 `invoice_search`）之外，還提供作廢發票、有效折讓、作廢折讓三支查詢端點：
+
+```ts
+// 1. 查詢作廢發票 (invoice_invalid_search)
+const voidedInv = await invoices.search.voidedInvoice({
+  invoiceNumber: "FF00001171",
+  invoiceDate: "2026-12-16", // 或 Date 物件（依 Asia/Taipei 格式化）
+});
+
+// 2. 查詢折讓 (allowance_search，僅回傳有效折讓；已作廢者回 NOT_FOUND / INV20006)
+await invoices.search.allowance({ allowanceNumber: "A261216025319565" }); // SearchType=0
+await invoices.search.allowance({ invoiceNumber: "FF00001172", date: "2026-12-16" }); // SearchType=1 (發票日期)
+await invoices.search.allowance({
+  invoiceNumber: "FF00001172",
+  date: "2026-12-16",
+  dateType: "ALLOWANCE", // SearchType=2 (折讓日期)
+});
+
+// 3. 查詢作廢折讓 (allowance_invalid_search — 發票號碼與折讓單號兩者皆必填)
+const voidedAl = await invoices.search.voidedAllowance({
+  invoiceNumber: "FF00001172",
+  allowanceNumber: "A261216025319565",
+});
+```
+
 ## 瀏覽器表單 POST（僅建立而不送出）
 
 對於瀏覽器直接 POST 至 ezPay 的流程——例如結果頁面由 ezPay 渲染的查詢（`DisplayFlag=1`）——

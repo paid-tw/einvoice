@@ -299,6 +299,63 @@ export const ezpaySearchPayloadSchema = z
     }
   });
 
+const allowanceNoField = z
+  .string()
+  .min(1, "AllowanceNo is required")
+  .max(25, "AllowanceNo must be ≤25 chars");
+
+const ymdDateField = (field: string) =>
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${field} must be YYYY-MM-DD`);
+
+// --- invoice_invalid_search (查詢作廢發票) ------------------------------------
+export const ezpayInvalidSearchPayloadSchema = z.looseObject({
+  InvoiceNumber: invoiceNumberField,
+  InvoiceDate: ymdDateField("InvoiceDate"),
+});
+
+// --- allowance_search (查詢折讓) ----------------------------------------------
+export const ezpayAllowanceSearchPayloadSchema = z
+  .looseObject({
+    SearchType: z.enum(["0", "1", "2"]),
+    AllowanceNo: z.string().max(25).optional(),
+    InvoiceNumber: z.string().max(10).optional(),
+    Date: ymdDateField("Date").optional(),
+    Page: z.number().int().positive().optional(),
+    PageSize: z.number().int().positive().optional(),
+  })
+  .superRefine((p, ctx) => {
+    if (p.SearchType === "0") {
+      if (!p.AllowanceNo) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "AllowanceNo is required for SearchType 0",
+          path: ["AllowanceNo"],
+        });
+      }
+      return;
+    }
+    if (!p.InvoiceNumber) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "InvoiceNumber is required for SearchType 1/2",
+        path: ["InvoiceNumber"],
+      });
+    }
+    if (!p.Date) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Date is required for SearchType 1/2",
+        path: ["Date"],
+      });
+    }
+  });
+
+// --- allowance_invalid_search (查詢作廢折讓) ----------------------------------
+export const ezpayAllowanceInvalidSearchPayloadSchema = z.looseObject({
+  InvoiceNumber: invoiceNumberField,
+  AllowanceNo: allowanceNoField,
+});
+
 /** Validate a built payload against `schema`, throwing {@link InvoiceError} on failure. */
 function assertValid(label: string, schema: z.ZodTypeAny, data: unknown): void {
   const result = schema.safeParse(data);
@@ -341,4 +398,16 @@ export function assertValidVoidAllowancePayload(data: unknown): void {
 
 export function assertValidSearchPayload(data: unknown): void {
   assertValid("search", ezpaySearchPayloadSchema, data);
+}
+
+export function assertValidInvalidSearchPayload(data: unknown): void {
+  assertValid("invalid-search", ezpayInvalidSearchPayloadSchema, data);
+}
+
+export function assertValidAllowanceSearchPayload(data: unknown): void {
+  assertValid("allowance-search", ezpayAllowanceSearchPayloadSchema, data);
+}
+
+export function assertValidAllowanceInvalidSearchPayload(data: unknown): void {
+  assertValid("allowance-invalid-search", ezpayAllowanceInvalidSearchPayloadSchema, data);
 }
