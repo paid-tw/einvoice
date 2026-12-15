@@ -55,6 +55,17 @@ import {
   searchTracks,
   setTrackStatus,
 } from "./track.js";
+import {
+  type EzpayAllowanceSearchPage,
+  type EzpayVoidedAllowance,
+  type EzpayVoidedInvoice,
+  type SearchAllowanceInput,
+  type SearchVoidedAllowanceInput,
+  type SearchVoidedInvoiceInput,
+  searchAllowances,
+  searchVoidedAllowance,
+  searchVoidedInvoice,
+} from "./search.js";
 
 /** Unified carrier type → ezPay CarrierType. */
 const CARRIER_TYPE: Record<Carrier["type"], string> = {
@@ -165,6 +176,23 @@ export class EzpayProvider implements InvoiceProvider {
       setTrackStatus(this.config, input),
     /** 字軌資料查詢 — the ranges of one period (`[]` when there are none). */
     search: (input: SearchTracksInput): Promise<EzpayTrack[]> => searchTracks(this.config, input),
+  };
+
+  /**
+   * 進階查詢 — look up voided invoices (`invoice_invalid_search`), active
+   * allowances (`allowance_search`), and voided allowances
+   * (`allowance_invalid_search`). ezPay-specific; not cross-provider.
+   */
+  readonly search = {
+    /** 查詢作廢發票 (`invoice_invalid_search`). */
+    voidedInvoice: (input: SearchVoidedInvoiceInput): Promise<EzpayVoidedInvoice> =>
+      searchVoidedInvoice(this.config, input),
+    /** 查詢折讓 (`allowance_search`, active allowances only). */
+    allowance: (input: SearchAllowanceInput): Promise<EzpayAllowanceSearchPage> =>
+      searchAllowances(this.config, input),
+    /** 查詢作廢折讓 (`allowance_invalid_search`). */
+    voidedAllowance: (input: SearchVoidedAllowanceInput): Promise<EzpayVoidedAllowance> =>
+      searchVoidedAllowance(this.config, input),
   };
 
   /** Escape hatch: call any ezPay endpoint with raw PostData_ params. */

@@ -25,6 +25,16 @@ export type {
   SetTrackStatusInput,
   SearchTracksInput,
 } from "./track.js";
+export type {
+  SearchVoidedInvoiceInput,
+  EzpayVoidedInvoice,
+  SearchAllowanceInput,
+  EzpayAllowanceItem,
+  EzpayAllowanceDetail,
+  EzpayAllowanceSearchPage,
+  SearchVoidedAllowanceInput,
+  EzpayVoidedAllowance,
+} from "./search.js";
 export type { EzpayResponse, EzpayResult, CarrierCheckResult } from "./client.js";
 export {
   createEzpayProvider,
@@ -42,6 +52,9 @@ export {
   ezpayAllowanceTouchPayloadSchema,
   ezpayVoidAllowancePayloadSchema,
   ezpaySearchPayloadSchema,
+  ezpayInvalidSearchPayloadSchema,
+  ezpayAllowanceSearchPayloadSchema,
+  ezpayAllowanceInvalidSearchPayloadSchema,
   assertValidIssuePayload,
   assertValidVoidPayload,
   assertValidTouchIssuePayload,
@@ -49,5 +62,8 @@ export {
   assertValidAllowanceTouchPayload,
   assertValidVoidAllowancePayload,
   assertValidSearchPayload,
+  assertValidInvalidSearchPayload,
+  assertValidAllowanceSearchPayload,
+  assertValidAllowanceInvalidSearchPayload,
 } from "./validation.js";
 export type { EzpayIssuePayload } from "./validation.js";
