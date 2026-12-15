@@ -1101,6 +1101,36 @@ describe("allowance / voidAllowance / query", () => {
     });
     expect(res.status).toBe(expected);
   });
+
+  it.each([
+    ["0", "PENDING"],
+    ["1", "UPLOADED"],
+    ["2", "UPLOADING"],
+    ["3", "FAILED"],
+    ["9", undefined],
+    [undefined, undefined],
+  ])("query maps UploadStatus %j → uploadStatus %j", async (wire, expected) => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.search), () =>
+        HttpResponse.json(
+          ezSuccess({
+            InvoiceNumber: "BB00000001",
+            RandomNum: "1234",
+            InvoiceStatus: "1",
+            ...(wire === undefined ? {} : { UploadStatus: wire }),
+            Amt: 100,
+            TaxAmt: 5,
+            TotalAmt: 105,
+          }),
+        ),
+      ),
+    );
+    const res = await testProvider().query({
+      invoiceNumber: "BB00000001",
+      providerOptions: { randomNum: "1234" },
+    });
+    expect(res.uploadStatus).toBe(expected);
+  });
 });
 
 describe("buildPostData / buildQueryPostData (encrypt without sending)", () => {

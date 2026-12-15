@@ -8,6 +8,7 @@ import {
   InvoiceErrorCode,
   type InvoiceProvider,
   InvoiceStatus,
+  InvoiceUploadStatus,
   isValidMobileBarcode,
   type IssueInvoiceInput,
   type IssueInvoiceResult,
@@ -460,6 +461,7 @@ export class EzpayProvider implements InvoiceProvider {
     const parsed = parseInput(queryInvoiceInputSchema, input, "ezpay");
     const fullPostData = this.buildSearchPostData(input);
     const { result, raw } = await ezpayRequest(this.config, ENDPOINTS.search.path, fullPostData);
+    const uploadStatus = deriveEzpayUploadStatus(result);
 
     return {
       invoiceNumber: String(result.InvoiceNumber ?? parsed.invoiceNumber ?? ""),
@@ -467,6 +469,7 @@ export class EzpayProvider implements InvoiceProvider {
       randomCode: String(result.RandomNum ?? ""),
       orderId: result.MerchantOrderNo ? String(result.MerchantOrderNo) : parsed.orderId,
       status: deriveStatus(result),
+      ...(uploadStatus ? { uploadStatus } : {}),
       amount: {
         salesAmount: Number(result.Amt ?? 0),
         taxAmount: Number(result.TaxAmt ?? 0),
@@ -597,6 +600,23 @@ function parseEzpayDate(value: unknown): Date {
  */
 function deriveStatus(result: Record<string, unknown>): InvoiceStatus {
   return String(result.InvoiceStatus ?? "") === "2" ? InvoiceStatus.VOIDED : InvoiceStatus.ISSUED;
+}
+
+const EZPAY_UPLOAD_STATUS: Record<string, InvoiceUploadStatus> = {
+  "0": InvoiceUploadStatus.PENDING,
+  "1": InvoiceUploadStatus.UPLOADED,
+  "2": InvoiceUploadStatus.UPLOADING,
+  "3": InvoiceUploadStatus.FAILED,
+};
+
+/**
+ * ezPay `invoice_search` → normalized upload status (`UploadStatus`:
+ * `0` 未上傳 / `1` 已上傳 / `2` 上傳中 / `3` 上傳失敗).
+ */
+export function deriveEzpayUploadStatus(
+  result: Record<string, unknown>,
+): InvoiceUploadStatus | undefined {
+  return EZPAY_UPLOAD_STATUS[String(result.UploadStatus ?? "").trim()];
 }
 
 /**
