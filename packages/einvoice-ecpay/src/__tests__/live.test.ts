@@ -77,9 +77,11 @@ describe.skipIf(!live)("ECPay live (stage) — issue → query → void", LIVE_O
     expect(byOrder.invoiceNumber).toBe(invoiceNumber);
     expect(byOrder.amount.totalAmount).toBe(100);
     expect(byOrder.items.length).toBeGreaterThan(0);
+    expect(byOrder.uploadStatus).toBe("UPLOADED");
     const byInvoice = await p.query({ invoiceNumber, providerOptions: { invoiceDate } });
     expect(byInvoice.invoiceNumber).toBe(invoiceNumber);
     expect(byInvoice.amount.totalAmount).toBe(100);
+    expect(byInvoice.uploadStatus).toBe("UPLOADED");
   });
 
   it("creates an online allowance (線上折讓) pending buyer confirmation, with a 72h expiry", async () => {

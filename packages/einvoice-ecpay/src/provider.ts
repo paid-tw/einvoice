@@ -8,6 +8,7 @@ import {
   type InvoiceItem,
   type InvoiceProvider,
   InvoiceStatus,
+  InvoiceUploadStatus,
   isValidMobileBarcode,
   type IssueInvoiceInput,
   type IssueInvoiceResult,
@@ -397,12 +398,14 @@ export class EcpayProvider implements InvoiceProvider {
     const items = Array.isArray(result.Items)
       ? (result.Items as Array<Record<string, unknown>>)
       : [];
+    const uploadStatus = deriveUploadStatus(result);
     return {
       invoiceNumber: String(result.IIS_Number ?? parsed.invoiceNumber ?? ""),
       invoiceDate: parseEcpayDate(result.IIS_Create_Date),
       randomCode: String(result.IIS_Random_Number ?? ""),
       orderId: stringOrUndef(result.IIS_Relate_Number) ?? parsed.orderId,
       status: deriveStatus(result),
+      ...(uploadStatus ? { uploadStatus } : {}),
       amount: { salesAmount: total - tax, taxAmount: tax, totalAmount: total },
       buyer: {
         name: stringOrUndef(result.IIS_Customer_Name),
@@ -949,4 +952,22 @@ function deriveStatus(result: Record<string, unknown>): InvoiceStatus {
   const remain = Number(result.IIS_Remain_Allowance_Amt ?? sales);
   if (sales > 0 && remain < sales) return InvoiceStatus.ALLOWANCE;
   return InvoiceStatus.ISSUED;
+}
+
+/**
+ * ECPay `GetIssue` → normalized upload status (`IIS_Upload_Status` +
+ * `IIS_Turnkey_Status`):
+ * - `IIS_Upload_Status === "0"` → `PENDING` (未上傳)
+ * - `IIS_Upload_Status === "1"` → inspect `IIS_Turnkey_Status`:
+ *   - `"E"` → `FAILED`, `"P"` / `"G"` → `UPLOADING`, `"C"` or omitted → `UPLOADED`.
+ */
+function deriveUploadStatus(result: Record<string, unknown>): InvoiceUploadStatus | undefined {
+  const upload = result.IIS_Upload_Status == null ? "" : String(result.IIS_Upload_Status).trim();
+  if (upload === "0") return InvoiceUploadStatus.PENDING;
+  if (upload !== "1") return undefined;
+  const turnkey =
+    result.IIS_Turnkey_Status == null ? "" : String(result.IIS_Turnkey_Status).trim().toUpperCase();
+  if (turnkey === "E") return InvoiceUploadStatus.FAILED;
+  if (turnkey === "P" || turnkey === "G") return InvoiceUploadStatus.UPLOADING;
+  return InvoiceUploadStatus.UPLOADED;
 }
