@@ -62,7 +62,7 @@ const result = await invoices.issue({ /* IssueInvoiceInput */ });
 ezPay 手冊規定 `invoice_issue` 的 `ItemPrice`／`ItemAmt`：**B2B（有買方統編）填未稅金額，B2C 填含稅金額**。
 `issue()` 與 `issuePending()` 都會把 `items[].unitPrice`／`items[].amount` **原樣送出，不會依 `priceMode` 換算**，
 因此開立應稅發票時，請依買方類型自行填入對應金額：B2B 填未稅、B2C 填含稅（零稅率與免稅稅額為 0，兩者相同；`amount.salesAmount`／`taxAmount`／`totalAmount` 不受影響）。
-實測 `cinv` 測試環境對不符手冊的品項金額**不會報錯**，而是直接原樣寫入 `ItemDetail` 與 `QRcodeL`，導致明細加總與 `Amt`（B2B）或 `TotalAmt`（B2C）不一致：
+實測 `cinv` 測試環境（2026-12-16）對不符手冊的品項金額**不會報錯**，而是直接原樣寫入 `ItemDetail` 與 `QRcodeL`，導致明細加總與 `Amt`（B2B）或 `TotalAmt`（B2C）不一致：
 
 ```ts
 // B2B：1,050 元含稅 → 品項給未稅 1,000

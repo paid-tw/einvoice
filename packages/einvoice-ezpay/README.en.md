@@ -66,8 +66,8 @@ The ezPay manual defines `ItemPrice` / `ItemAmt` on `invoice_issue` as
 **as given — they do not convert them by `priceMode`** — so pass tax-exclusive
 lines for B2B taxable invoices and tax-inclusive lines for B2C taxable invoices
 yourself (zero-rated / tax-free invoices have zero tax, so both are equal;
-`amount.salesAmount` / `taxAmount` / `totalAmount` are unaffected). Note that
-ezPay does not reject mismatched line amounts on `cinv` — it records them
+`amount.salesAmount` / `taxAmount` / `totalAmount` are unaffected). Verified live on
+`cinv` (2026-12-16): ezPay does not reject mismatched line amounts — it records them
 verbatim in `ItemDetail` / `QRcodeL`, leaving line totals out of sync with
 `Amt` (B2B) or `TotalAmt` (B2C):
 
