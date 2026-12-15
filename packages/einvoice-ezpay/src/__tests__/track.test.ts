@@ -357,4 +357,268 @@ describe("mapEzpayTrackError", () => {
     expect(mapEzpayTrackError("INM10002", "查無資料")).toBe("NOT_FOUND");
     expect(mapEzpayTrackError("INM10002", "查詢失敗")).toBe("PROVIDER");
   });
+
+  it.each([
+    ["LIB10001", "NOT_FOUND"],
+    ["MOD10003", "NOT_FOUND"],
+    ["LIB10004", "CONFLICT"],
+    ["LIB10007", "CONFLICT"],
+    ["LIB10016", "CONFLICT"],
+    ["SET10006", "CONFLICT"],
+    ["INM10001", "VALIDATION"],
+    ["INM10004", "VALIDATION"],
+    ["LIB10013", "VALIDATION"],
+    ["KEY10010", "VALIDATION"],
+    ["KEY10011", "VALIDATION"],
+    ["INM10002", "PROVIDER"],
+    ["INM10003", "PROVIDER"],
+    ["INM10005", "PROVIDER"],
+    ["INM10006", "PROVIDER"],
+    ["MOD10001", "PROVIDER"],
+    ["MOD10006", "PROVIDER"],
+    ["LIB10010", "PROVIDER"],
+    ["LIB10011", "PROVIDER"],
+    ["KEY10002", "AUTH"],
+    ["KEY10006", "AUTH"],
+    ["KEY10007", "AUTH"],
+    ["NOR10001", "NETWORK"],
+  ])("full table: %s → %s", (code, expected) => {
+    expect(mapEzpayTrackError(code)).toBe(expected);
+  });
+});
+
+describe("track validation edge cases", () => {
+  it("covers rocYear, term, invoiceNo, letters, and type boundaries on create", async () => {
+    const p = testProvider({ companyId: COMPANY });
+    const base = { year: 115, term: 6, letters: "AA", startNumber: 0, endNumber: 49 };
+
+    // rocYear: non-integer, <=0, >999 (without 1911 hint vs with 1911 hint)
+    await expect(p.track.create({ ...base, year: 115.5 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, year: 0 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, year: -1 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, year: 1000 })).rejects.toSatisfy(
+      (e: unknown) => e instanceof Error && !e.message.includes("did you mean"),
+    );
+
+    // term: 0, 7, 1.5
+    for (const badTerm of [0, 7, 1.5]) {
+      await expect(p.track.create({ ...base, term: badTerm })).rejects.toMatchObject({
+        code: "VALIDATION",
+      });
+    }
+
+    // letters: 1 letter, digits
+    await expect(p.track.create({ ...base, letters: "A" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, letters: "A1" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+
+    // invoiceNo: non-digits, >8 digits, negative
+    await expect(p.track.create({ ...base, startNumber: "abc" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, endNumber: "123456789" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.create({ ...base, startNumber: -1 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+
+    // string numbers and type "08" (特種稅額)
+    const seen = capture(EZPAY_ENDPOINTS.trackCreate, () => ok(trackEntry({ Type: "08" })));
+    const created = await p.track.create({
+      year: 115,
+      term: 6,
+      letters: "AA",
+      startNumber: "00000000",
+      endNumber: "49",
+      type: "08",
+    });
+    expect(seen.params).toMatchObject({
+      StartNumber: "00000000",
+      EndNumber: "00000049",
+      Type: "08",
+    });
+    expect(created.type).toBe("08");
+  });
+
+  it("validates setStatus and search inputs locally", async () => {
+    const p = testProvider({ companyId: COMPANY });
+    await expect(
+      p.track.setStatus({ managementNo: "", year: 115, status: "PAUSED" }),
+    ).rejects.toThrow(/managementNo/);
+    await expect(
+      p.track.setStatus({ managementNo: "0p7f5h7d3", year: 115, status: "EXHAUSTED" as never }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      p.track.setStatus({ managementNo: "0p7f5h7d3", year: 2026, status: "PAUSED" }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+
+    await expect(
+      p.track.search({ year: 115, term: 6, status: "EXHAUSTED" as never }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(p.track.search({ year: 0, term: 6 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.track.search({ year: 115, term: 0 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+  });
+});
+
+describe("track transport, response shapes, and error reason scoping", () => {
+  it("wraps network failure as NETWORK and non-JSON response as PROVIDER", async () => {
+    server.use(http.post(url(EZPAY_ENDPOINTS.trackSearch), () => HttpResponse.error()));
+    await expect(
+      testProvider({ companyId: COMPANY }).track.search({ year: 115, term: 6 }),
+    ).rejects.toMatchObject({ code: "NETWORK", provider: "ezpay" });
+
+    server.use(
+      http.post(
+        url(EZPAY_ENDPOINTS.trackSearch),
+        () => new HttpResponse("<html/>", { status: 502 }),
+      ),
+    );
+    await expect(
+      testProvider({ companyId: COMPANY }).track.search({ year: 115, term: 6 }),
+    ).rejects.toMatchObject({ code: "PROVIDER", rawCode: "502" });
+  });
+
+  it("honors timeoutMs and emits debug trace events", async () => {
+    const events: Array<{ phase: string; status?: number }> = [];
+    server.use(http.post(url(EZPAY_ENDPOINTS.trackSearch), () => ok([trackEntry({})])));
+    const res = await testProvider({
+      companyId: COMPANY,
+      timeoutMs: 5000,
+      debug: (e: { phase: string; status?: number }) => events.push(e),
+    }).track.search({ year: 115, term: 6 });
+    expect(res).toHaveLength(1);
+    expect(events.map((e) => e.phase)).toEqual(["request", "response"]);
+    expect(events[1]?.status).toBe(200);
+  });
+
+  it("falls back to generic message when Message is empty and scopes reason to KEY codes only", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.trackCreate), () =>
+        HttpResponse.json({ Status: "INM10004", Message: "" }),
+      ),
+    );
+    await expect(
+      testProvider({ companyId: COMPANY }).track.create({
+        year: 115,
+        term: 6,
+        letters: "AA",
+        startNumber: 0,
+        endNumber: 49,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION", message: "ezPay returned an error" });
+
+    // KEY10006 carries reason not_enrolled
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.trackSearch), () =>
+        HttpResponse.json(ezError("KEY10006", "未申請")),
+      ),
+    );
+    await expect(
+      testProvider({ companyId: COMPANY }).track.search({ year: 115, term: 6 }),
+    ).rejects.toMatchObject({ code: "AUTH", reason: "not_enrolled" });
+
+    // LIB10007 means 資料已存在 on track API (NOT void_blocked_by_allowance)
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.trackCreate), () =>
+        HttpResponse.json(ezError("LIB10007", "資料已存在")),
+      ),
+    );
+    let caught: unknown;
+    try {
+      await testProvider({ companyId: COMPANY }).track.create({
+        year: 115,
+        term: 6,
+        letters: "AA",
+        startNumber: 0,
+        endNumber: 49,
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toMatchObject({ code: "CONFLICT", rawCode: "LIB10007" });
+    expect((caught as { reason?: unknown }).reason).toBeUndefined();
+  });
+
+  it("handles stringified Result, array/single Result, missing Result, and optional field fallbacks", async () => {
+    const entry = trackEntry({
+      CreateDatetime: "20261124 16:53:27",
+    });
+    // Stringified array in single() (create/setStatus)
+    server.use(http.post(url(EZPAY_ENDPOINTS.trackCreate), () => ok(JSON.stringify([entry]))));
+    const created = await testProvider({ companyId: COMPANY }).track.create({
+      year: 115,
+      term: 6,
+      letters: "AA",
+      startNumber: 0,
+      endNumber: 49,
+    });
+    expect(created.createdAt?.toISOString()).toBe("2026-11-24T08:53:27.000Z");
+
+    // Empty/null/primitive Result in single() throws PROVIDER
+    for (const emptyResult of ["", null, [], "not-an-object"]) {
+      server.use(
+        http.post(url(EZPAY_ENDPOINTS.trackManage), () =>
+          ok(emptyResult === "not-an-object" ? JSON.stringify(emptyResult) : emptyResult),
+        ),
+      );
+      await expect(
+        testProvider({ companyId: COMPANY }).track.setStatus({
+          managementNo: "0p7f5h7d3",
+          year: 115,
+          status: "PAUSED",
+        }),
+      ).rejects.toMatchObject({
+        code: "PROVIDER",
+        message: "ezPay 字軌 response carried no Result",
+      });
+    }
+
+    // AlphabeticLetter fallback, missing LastNumber, null UsedNumber, unparseable date, non-array search Result
+    const altEntry = {
+      ManagementNo: "0p7f5h7d3",
+      Year: "115",
+      Term: "6",
+      AlphabeticLetter: "AB",
+      StartNumber: "00000000",
+      EndNumber: "00000049",
+      Type: "07",
+      CreateDatetime: "invalid-date",
+      UsedNumber: null,
+      Flag: "1",
+    };
+    server.use(http.post(url(EZPAY_ENDPOINTS.trackSearch), () => ok(altEntry)));
+    const singleSearch = await testProvider({
+      companyId: COMPANY,
+      verifyCheckCode: false,
+    }).track.search({ year: 115, term: 6 });
+    expect(singleSearch).toHaveLength(1);
+    expect(singleSearch[0]).toMatchObject({
+      letters: "AB",
+      remaining: 0,
+      usedNumber: undefined,
+      createdAt: undefined,
+    });
+
+    // Null/empty Result in searchTracks resolves []
+    for (const emptySearch of [null, ""]) {
+      server.use(http.post(url(EZPAY_ENDPOINTS.trackSearch), () => ok(emptySearch)));
+      await expect(
+        testProvider({ companyId: COMPANY }).track.search({ year: 115, term: 6 }),
+      ).resolves.toEqual([]);
+    }
+  });
 });
