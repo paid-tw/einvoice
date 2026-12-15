@@ -45,6 +45,7 @@ export const ecpayIssuePayloadSchema = z
     CarrierNum: z.string().max(64).optional().or(z.literal("")),
     TaxType: z.enum(["1", "2", "3", "4", "9"]),
     SalesAmount: nonNegInt,
+    TaxAmount: nonNegInt.optional(),
     InvType: z.enum(["07", "08"]),
     ClearanceMark: z.enum(["1", "2"]).optional().or(z.literal("")), // 通關方式 (零稅率)
     ZeroTaxRateReason: z.string().optional().or(z.literal("")), // 零稅率原因 71–79
