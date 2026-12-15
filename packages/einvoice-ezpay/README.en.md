@@ -61,10 +61,15 @@ Inputs are validated against the shared schema first; failures throw `InvoiceErr
 ### Line amounts: tax-exclusive for B2B, tax-inclusive for B2C
 
 The ezPay manual defines `ItemPrice` / `ItemAmt` on `invoice_issue` as
-**tax-exclusive for B2B (buyer has a UBN) and tax-inclusive for B2C**. This
-adapter sends `items[].unitPrice` / `items[].amount` **as given — it does not
-convert them by `priceMode`** — so for a B2B invoice pass tax-exclusive lines
-yourself (`amount.salesAmount` / `taxAmount` / `totalAmount` are unaffected):
+**tax-exclusive for B2B (buyer has a UBN) and tax-inclusive for B2C**. Both
+`issue()` and `issuePending()` send `items[].unitPrice` / `items[].amount`
+**as given — they do not convert them by `priceMode`** — so pass tax-exclusive
+lines for B2B taxable invoices and tax-inclusive lines for B2C taxable invoices
+yourself (zero-rated / tax-free invoices have zero tax, so both are equal;
+`amount.salesAmount` / `taxAmount` / `totalAmount` are unaffected). Note that
+ezPay does not reject mismatched line amounts on `cinv` — it records them
+verbatim in `ItemDetail` / `QRcodeL`, leaving line totals out of sync with
+`Amt` (B2B) or `TotalAmt` (B2C):
 
 ```ts
 // B2B: 1,050 TWD including tax → lines carry the tax-exclusive 1,000

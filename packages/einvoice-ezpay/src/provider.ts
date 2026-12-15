@@ -243,6 +243,9 @@ export class EzpayProvider implements InvoiceProvider {
       ItemName: parsed.items.map((i) => i.description).join("|"),
       ItemCount: parsed.items.map((i) => i.quantity).join("|"),
       ItemUnit: parsed.items.map((i) => i.unit ?? "個").join("|"),
+      // ezPay has no VAT flag on invoice_issue: wire ItemPrice/ItemAmt are
+      // tax-exclusive for B2B and tax-inclusive for B2C, so parsed.priceMode is
+      // intentionally not applied here.
       ItemPrice: parsed.items.map((i) => i.unitPrice).join("|"),
       ItemAmt: parsed.items.map((i) => i.amount).join("|"),
       Comment: parsed.remark,
