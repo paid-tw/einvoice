@@ -227,6 +227,60 @@ describe("issue response CheckCode verification", () => {
     expect(err.rawCode).toBe("CHECKCODE_MISMATCH");
   });
 
+  it("reports the TotalAmt ezPay issued (CheckCode-verified), not the one sent", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(ezSuccess(withCheckCode({ ...ISSUE_OK, TotalAmt: "106" }))),
+      ),
+    );
+    const res = await testProvider().issue(issueInput());
+    expect(res.totalAmount).toBe(106);
+  });
+
+  it("falls back to the sent total when the response has no TotalAmt", async () => {
+    const { TotalAmt: _omit, ...noTotal } = ISSUE_OK;
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(ezSuccess({ ...noTotal, CheckCode: undefined })),
+      ),
+    );
+    const res = await testProvider().issue(issueInput());
+    expect(res.totalAmount).toBe(105);
+  });
+
+  it.each([
+    ["106", 106],
+    [106, 106],
+    ["0", 0],
+    [0, 0],
+  ] as const)(
+    "issue() parses CheckCode-verified TotalAmt %j → %i",
+    async (wireTotalAmt, expected) => {
+      server.use(
+        http.post(url(EZPAY_ENDPOINTS.issue), () =>
+          HttpResponse.json(ezSuccess(withCheckCode({ ...ISSUE_OK, TotalAmt: wireTotalAmt }))),
+        ),
+      );
+      const res = await testProvider().issue(issueInput());
+      expect(res.totalAmount).toBe(expected);
+    },
+  );
+
+  it.each([null, "", "   ", "not-a-number"] as const)(
+    "issue() falls back to sent total when TotalAmt is %j",
+    async (wireTotalAmt) => {
+      server.use(
+        http.post(url(EZPAY_ENDPOINTS.issue), () =>
+          HttpResponse.json(
+            ezSuccess({ ...ISSUE_OK, TotalAmt: wireTotalAmt, CheckCode: undefined }),
+          ),
+        ),
+      );
+      const res = await testProvider().issue(issueInput());
+      expect(res.totalAmount).toBe(105);
+    },
+  );
+
   it("detects payload tampering (mutated TotalAmt invalidates the CheckCode)", async () => {
     // valid CheckCode for the original, but a swapped TotalAmt → mismatch.
     server.use(
@@ -460,6 +514,87 @@ describe("觸發開立 (issuePending → triggerIssue)", () => {
       .catch((e) => e);
     expect(err.code).toBe("NOT_FOUND");
     expect(err.rawCode).toBe("INV20006");
+  });
+
+  it("issuePending() and triggerIssue() use verified TotalAmt and fall back on blank TotalAmt", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(
+          ezSuccess(
+            withCheckCode({
+              MerchantID: MERCHANT,
+              InvoiceTransNo: "26061710261482406",
+              MerchantOrderNo: "ORDER_1",
+              TotalAmt: "106",
+              RandomNum: "8117",
+            }),
+          ),
+        ),
+      ),
+      http.post(url(EZPAY_ENDPOINTS.touchIssue), () =>
+        HttpResponse.json(
+          ezSuccess(
+            withCheckCode({
+              MerchantID: MERCHANT,
+              InvoiceTransNo: "26061710261482406",
+              MerchantOrderNo: "ORDER_1",
+              TotalAmt: "106",
+              InvoiceNumber: "BB00000057",
+              RandomNum: "8117",
+              CreateTime: "2026-06-17 10:26:14",
+            }),
+          ),
+        ),
+      ),
+    );
+    expect((await testProvider().issuePending(issueInput())).totalAmount).toBe(106);
+    expect(
+      (
+        await testProvider().triggerIssue({
+          invoiceTransNo: "26061710261482406",
+          orderId: "ORDER_1",
+          totalAmount: 105,
+        })
+      ).totalAmount,
+    ).toBe(106);
+
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.issue), () =>
+        HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            InvoiceTransNo: "26061710261482406",
+            MerchantOrderNo: "ORDER_1",
+            TotalAmt: "",
+            CheckCode: undefined,
+          }),
+        ),
+      ),
+      http.post(url(EZPAY_ENDPOINTS.touchIssue), () =>
+        HttpResponse.json(
+          ezSuccess({
+            MerchantID: MERCHANT,
+            InvoiceTransNo: "26061710261482406",
+            MerchantOrderNo: "ORDER_1",
+            TotalAmt: "",
+            InvoiceNumber: "BB00000057",
+            RandomNum: "8117",
+            CreateTime: "2026-06-17 10:26:14",
+            CheckCode: undefined,
+          }),
+        ),
+      ),
+    );
+    expect((await testProvider().issuePending(issueInput())).totalAmount).toBe(105);
+    expect(
+      (
+        await testProvider().triggerIssue({
+          invoiceTransNo: "26061710261482406",
+          orderId: "ORDER_1",
+          totalAmount: 105,
+        })
+      ).totalAmount,
+    ).toBe(105);
   });
 });
 

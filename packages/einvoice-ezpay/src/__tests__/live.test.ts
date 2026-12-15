@@ -50,6 +50,7 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
     });
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
     expect(res.randomCode).toMatch(/^\d{4}$/);
+    expect(res.totalAmount).toBe(105);
     invoiceNumber = res.invoiceNumber;
     randomCode = res.randomCode;
   });
@@ -144,12 +145,14 @@ describe.skipIf(!live)("ezPay live — 觸發開立 lifecycle", LIVE_OPTS, () =>
       priceMode: "TAX_INCLUSIVE",
     });
     expect(res.invoiceTransNo).toMatch(/^\d+$/);
+    expect(res.totalAmount).toBe(105);
     invoiceTransNo = res.invoiceTransNo;
   });
 
   it("triggers the held invoice (invoice_touch_issue) → real InvoiceNumber", async () => {
     const res = await provider.triggerIssue({ invoiceTransNo, orderId, totalAmount: 105 });
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
+    expect(res.totalAmount).toBe(105);
     invoiceNumber = res.invoiceNumber;
   });
 
