@@ -265,7 +265,7 @@ export class EzpayProvider implements InvoiceProvider {
       orderId: parsed.orderId,
       // The TotalAmt ezPay echoes is covered by the CheckCode verified above —
       // report what was issued, not what was sent (same as issuePending).
-      totalAmount: Number(result.TotalAmt ?? parsed.amount.totalAmount),
+      totalAmount: parseResponseAmount(result.TotalAmt, parsed.amount.totalAmount),
       status: InvoiceStatus.ISSUED,
       raw,
     };
@@ -284,7 +284,7 @@ export class EzpayProvider implements InvoiceProvider {
     return {
       invoiceTransNo: String(result.InvoiceTransNo ?? ""),
       orderId: String(result.MerchantOrderNo ?? parsed.orderId),
-      totalAmount: Number(result.TotalAmt ?? parsed.amount.totalAmount),
+      totalAmount: parseResponseAmount(result.TotalAmt, parsed.amount.totalAmount),
       raw,
     };
   }
@@ -312,7 +312,7 @@ export class EzpayProvider implements InvoiceProvider {
       invoiceDate: parseEzpayDate(result.CreateTime),
       randomCode: String(result.RandomNum ?? ""),
       orderId: String(result.MerchantOrderNo ?? opts.orderId),
-      totalAmount: Number(result.TotalAmt ?? opts.totalAmount),
+      totalAmount: parseResponseAmount(result.TotalAmt, opts.totalAmount),
       status: InvoiceStatus.ISSUED,
       raw,
     };
@@ -594,4 +594,15 @@ function parseEzpayDate(value: unknown): Date {
  */
 function deriveStatus(result: Record<string, unknown>): InvoiceStatus {
   return String(result.InvoiceStatus ?? "") === "2" ? InvoiceStatus.VOIDED : InvoiceStatus.ISSUED;
+}
+
+/**
+ * Parse a numeric amount echoed by ezPay (`TotalAmt`), falling back when
+ * omitted, empty/blank, or non-numeric while preserving `0` / `"0"`.
+ */
+function parseResponseAmount(value: unknown, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === "string" && value.trim() === "") return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }
