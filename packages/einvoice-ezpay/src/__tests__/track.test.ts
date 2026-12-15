@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   decryptPostData,
@@ -492,7 +492,7 @@ describe("track transport, response shapes, and error reason scoping", () => {
     ).rejects.toMatchObject({ code: "PROVIDER", rawCode: "502" });
   });
 
-  it("honors timeoutMs and emits debug trace events", async () => {
+  it("emits debug trace events and aborts when timeoutMs elapses", async () => {
     const events: Array<{ phase: string; status?: number }> = [];
     server.use(http.post(url(EZPAY_ENDPOINTS.trackSearch), () => ok([trackEntry({})])));
     const res = await testProvider({
@@ -503,6 +503,16 @@ describe("track transport, response shapes, and error reason scoping", () => {
     expect(res).toHaveLength(1);
     expect(events.map((e) => e.phase)).toEqual(["request", "response"]);
     expect(events[1]?.status).toBe(200);
+
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.trackSearch), async () => {
+        await delay(200);
+        return ok([trackEntry({})]);
+      }),
+    );
+    await expect(
+      testProvider({ companyId: COMPANY, timeoutMs: 20 }).track.search({ year: 115, term: 6 }),
+    ).rejects.toMatchObject({ code: "NETWORK", provider: "ezpay" });
   });
 
   it("falls back to generic message when Message is empty and scopes reason to KEY codes only", async () => {

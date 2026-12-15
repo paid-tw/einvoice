@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { EZPAY_ENDPOINTS } from "../index.js";
 import { BASE, ezCarrierSuccess, ezError, parsePostData, server, testProvider } from "./server.js";
@@ -110,13 +110,26 @@ describe("validateLoveCode (checkLoveCode)", () => {
     expect(err.rawCode).toBe("502");
   });
 
-  it("honors timeoutMs, empty error Message fallback, and CBC10003/CBC10004 codes", async () => {
+  it("honors timeoutMs (both succeeding and aborting), empty Message fallback, and CBC10003/CBC10004 codes", async () => {
     server.use(
       http.post(url(EZPAY_ENDPOINTS.checkBarcode), () =>
         HttpResponse.json(ezCarrierSuccess({ CellphoneBarcode: "/ABC1234", IsExist: "Y" })),
       ),
     );
     expect(await testProvider({ timeoutMs: 5000 }).validateMobileBarcode("/ABC1234")).toBe(true);
+
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.checkBarcode), async () => {
+        await delay(200);
+        return HttpResponse.json(ezCarrierSuccess({ CellphoneBarcode: "/ABC1234", IsExist: "Y" }));
+      }),
+    );
+    await expect(
+      testProvider({ timeoutMs: 20 }).validateMobileBarcode("/ABC1234"),
+    ).rejects.toMatchObject({
+      code: "NETWORK",
+      provider: "ezpay",
+    });
 
     server.use(
       http.post(url(EZPAY_ENDPOINTS.checkLoveCode), () =>
