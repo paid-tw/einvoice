@@ -157,7 +157,7 @@ export function mapEcpayError(rtnCode: number, rtnMsg = ""): InvoiceErrorCode {
   if (rtnCode === 9000001 || /財政部.*(失敗|維護)|呼叫.*API失敗/.test(rtnMsg))
     return InvoiceErrorCode.NETWORK;
   if (/特店.*不存在|平台商.*不存在|金鑰|簽章|未授權/.test(rtnMsg)) return InvoiceErrorCode.AUTH;
-  if (/字軌.*(用罄|用完|不足|已滿)|號碼.*(用罄|用完)/.test(rtnMsg))
+  if (/字軌.*(用罄|用完|不足|已滿)|號碼.*(用罄|用完)|查無可使用字軌/.test(rtnMsg))
     return InvoiceErrorCode.NUMBER_EXHAUSTED;
   // 已被作廢過 / 已被折讓過 / 自訂編號重覆(覆) — note 覆 and 複 are both used live.
   if (/已(被)?作廢|作廢過|已開立|已存在|已(被)?折讓|折讓過|同意|重[複覆]|不可重[複覆]/.test(rtnMsg))
@@ -197,12 +197,21 @@ export function ecpayErrorReason(rtnMsg = "", rtnCode?: number): InvoiceErrorRea
 
 /**
  * Stable ECPay B2C `RtnCode`s with a definitive `(code, reason)` — verified live
- * against `einvoice-stage.ecpay.com.tw` (2026-08-01). These take precedence over
- * `RtnMsg` keyword matching because their live messages defeat it: 5070357 uses
- * 重覆 (not 重複); 5070453's 該發票已被作廢過 isn't matched by a bare 已作廢; and
- * 5070450's message contains both 折讓 and 作廢 (see {@link ecpayErrorReason}).
+ * against `einvoice-stage.ecpay.com.tw` (2026-08-01 and 2026-12-16). These take
+ * precedence over `RtnMsg` keyword matching because their live messages defeat
+ * it: 5070357 uses 重覆 (not 重複); 5070453's 該發票已被作廢過 isn't matched by a
+ * bare 已作廢; 5070450's message contains both 折讓 and 作廢 (see
+ * {@link ecpayErrorReason}); and 5070350 ("查無可使用字軌或發票號碼") / 1200129
+ * ("查無字軌分類管理資料") both start with 查無, which would otherwise fall into
+ * NOT_FOUND.
  */
 const ECPAY_ERROR_TABLE: Record<number, { code: InvoiceErrorCode; reason?: InvoiceErrorReason }> = {
+  // 開立: 查無可使用字軌或發票號碼 — no usable track/numbers left (or sandbox
+  // merchant's tracks are all bound to a ProductServiceID and none was passed).
+  5070350: { code: InvoiceErrorCode.NUMBER_EXHAUSTED },
+  // 開立: 查無字軌分類管理資料 — unknown/unconfigured ProductServiceID.
+  // Caller configuration error, not a missing invoice record.
+  1200129: { code: InvoiceErrorCode.VALIDATION },
   // 開立: 自訂編號重覆 — an ambiguous-timeout resend of an issue. CONFLICT (retryable
   // via QUERY_BY_ORDER_ID: look the existing invoice up by RelateNumber and claim it),
   // matching Amego 3040171 / ezPay LIB10003.
