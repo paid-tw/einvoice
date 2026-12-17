@@ -1,5 +1,17 @@
 # @paid-tw/einvoice-ezpay
 
+## 0.7.0
+
+### Minor Changes
+
+- e1e41fa: Add `provider.search` (`voidedInvoice`, `allowance`, `voidedAllowance`) wrapping ezPay's `invoice_invalid_search`, `allowance_search`, and `allowance_invalid_search` endpoints.
+- ecf93ef: Add optional `uploadStatus` (`InvoiceUploadStatus`: `PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`) to `QueryInvoiceResult` and populate it in ECPay, ezPay, and ezPay Cross-Border query responses.
+
+### Patch Changes
+
+- Updated dependencies [ecf93ef]
+  - @paid-tw/einvoice@0.7.0
+
 ## 0.6.2
 
 ### Patch Changes

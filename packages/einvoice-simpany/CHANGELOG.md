@@ -1,5 +1,12 @@
 # @paid-tw/einvoice-simpany
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [ecf93ef]
+  - @paid-tw/einvoice@0.7.0
+
 ## 0.1.2
 
 ### Patch Changes

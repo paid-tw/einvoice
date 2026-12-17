@@ -1,5 +1,18 @@
 # @paid-tw/einvoice-ecpay
 
+## 0.6.0
+
+### Minor Changes
+
+- 864f671: Add opt-in `providerOptions.taxAmount` to forward `TaxAmount` on ECPay `Issue`, and document live-verified `vat=0` item-amount and `allowance()` tax-split behavior.
+- ecf93ef: Add optional `uploadStatus` (`InvoiceUploadStatus`: `PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`) to `QueryInvoiceResult` and populate it in ECPay, ezPay, and ezPay Cross-Border query responses.
+
+### Patch Changes
+
+- f553705: Map ECPay `5070350` (查無可使用字軌或發票號碼) and `5070364` (該商品/服務別查無可使用字軌或發票號碼) to `NUMBER_EXHAUSTED`, and `1200129` (查無字軌分類管理資料 / invalid `productServiceId`) to `VALIDATION` instead of `NOT_FOUND`.
+- Updated dependencies [ecf93ef]
+  - @paid-tw/einvoice@0.7.0
+
 ## 0.5.4
 
 ### Patch Changes

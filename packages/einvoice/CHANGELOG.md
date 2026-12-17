@@ -1,5 +1,11 @@
 # @paid-tw/einvoice
 
+## 0.7.0
+
+### Minor Changes
+
+- ecf93ef: Add optional `uploadStatus` (`InvoiceUploadStatus`: `PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`) to `QueryInvoiceResult` and populate it in ECPay, ezPay, and ezPay Cross-Border query responses.
+
 ## 0.6.0
 
 ### Minor Changes

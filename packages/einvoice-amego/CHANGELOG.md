@@ -1,5 +1,12 @@
 # @paid-tw/einvoice-amego
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [ecf93ef]
+  - @paid-tw/einvoice@0.7.0
+
 ## 0.7.0
 
 ### Minor Changes
