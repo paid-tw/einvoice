@@ -9,10 +9,9 @@ const HOSTS = { sandbox: "https://tryapi.ezreceipt.cc", prod: "https://api.ezrec
 
 const LOGIN = "/admin/user/login";
 const ALLOWANCE_LIST = "/eInvoice/allowance/list";
-const INVOICE_VIEW = "/eInvoice/invoice/view/";
 /** The only paths this script may call. Everything else is refused before the network. */
 export function isReadOnlyPath(path: string): boolean {
-  return path === LOGIN || path === ALLOWANCE_LIST || /^\/eInvoice\/invoice\/view\/\d+$/.test(path);
+  return path === LOGIN || path === ALLOWANCE_LIST;
 }
 
 // ---------------------------------------------------------------- detection
@@ -50,9 +49,17 @@ export interface Finding {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-/** Does this credit equal `qty` units of the line at the line's own price? */
-const fitsPrice = (item: CreditedItem, line: InvoiceLine) =>
-  line.qty !== 0 && item.qty <= line.qty && Math.abs((line.sales / line.qty) * item.qty - item.amount) <= 0.5;
+/** Does this credit equal `qty` units of the line at the line's own price, within `slack`? */
+const fitsPrice = (item: CreditedItem, line: InvoiceLine, slack: number) =>
+  line.qty !== 0 && item.qty <= line.qty && Math.abs((line.sales / line.qty) * item.qty - item.amount) <= slack;
+
+/**
+ * Invoices are often issued so that one line absorbs the rounding of the whole total
+ * (1502 + 73 beside 1500 + 75), so a line's own amounts can be a few dollars off.
+ */
+const roundingSlack = (line: InvoiceLine) => Math.max(2, line.sales * 0.002);
+const isFivePercent = (line: InvoiceLine) =>
+  line.tax !== 0 && Math.abs(line.tax - line.sales * 0.05) < Math.max(1, line.sales * 0.005);
 
 /** Check the items one allowance credits on one invoice against that invoice's lines. */
 export function auditAllowance(items: CreditedItem[], lines: InvoiceLine[]): Finding[] {
@@ -66,7 +73,7 @@ export function auditAllowance(items: CreditedItem[], lines: InvoiceLine[]): Fin
     const expected = line.sales === 0 ? 0 : (item.amount * line.tax) / line.sales;
     // Under 1 is rounding: the tax may be either neighbouring integer. The line's own
     // tax may be rounded too, so on a 5% line the exact 5% is an equally valid base.
-    const bases = Math.abs(line.tax - line.sales * 0.05) < 1 && line.tax !== 0 ? [expected, item.amount * 0.05] : [expected];
+    const bases = isFivePercent(line) ? [expected, item.amount * 0.05] : [expected];
     if (bases.every((base) => Math.abs(item.tax - base) >= 1 - 1e-6)) {
       const whole = Math.abs(item.tax - line.tax) < 0.01 ? " (the whole line's tax)" : "";
       findings.push({
@@ -84,25 +91,28 @@ export function auditAllowance(items: CreditedItem[], lines: InvoiceLine[]): Fin
   const isPrefix = credited.length === items.length && [...positions].every((i) => i < positions.size);
   if (!isPrefix || lines.length < 2) return findings;
 
+  const hasOtherLines = lines.some((l, i) => !positions.has(i) && l.sales !== 0);
   for (const { item, index, line } of credited) {
-    if (!fitsPrice(item, line)) {
-      const others = lines.flatMap((l, i) => (i !== index && fitsPrice(item, l) ? [`${i + 1} "${l.title}"`] : []));
+    // The old adapter sent the whole line's tax, unless the caller set `itemTax`.
+    const note = Math.abs(item.tax - line.tax) >= 1 ? "; the tax is not the whole line's, so probably not from the adapter" : "";
+    if (!fitsPrice(item, line, roundingSlack(line))) {
+      const others = lines.flatMap((l, i) => (i !== index && fitsPrice(item, l, 0.5) ? [`${i + 1} "${l.title}"`] : []));
       if (others.length) {
         findings.push({
           verdict: "likely-wrong-line",
           item,
           position: index + 1,
-          detail: `the amount is not this line's price, but matches line ${others.join(", ")}`,
+          detail: `the amount is not this line's price, but matches line ${others.join(", ")}${note}`,
         });
         continue;
       }
     }
-    if (positions.size < lines.length) {
+    if (hasOtherLines) {
       findings.push({
         verdict: "check-line",
         item,
         position: index + 1,
-        detail: `credits line ${index + 1} of ${lines.length}; confirm this is what was returned`,
+        detail: `credits line ${index + 1} of ${lines.length}; confirm this is what was returned${note}`,
       });
     }
   }
@@ -197,7 +207,11 @@ export async function listAllowances(client: ReadOnlyClient, range: { fromTime?:
       isVoid: 0,
       _pn: page,
       _ps: 100,
-      _model: ["+", { itemList: ["+", { soldItem: ["id"] }, { invoice: ["id", "invNo"] }] }],
+      _model: [
+        "+",
+        { itemList: ["+", { soldItem: ["id"] }, { invoice: ["id"] }] },
+        { invoices: ["id", "invNo", { order: ["itemList"] }] }, // every line, credited or not
+      ],
     });
     for (const row of r.list ?? []) rows.set(row.id, row);
     const total = Number(r.entries ?? 0);
@@ -206,16 +220,13 @@ export async function listAllowances(client: ReadOnlyClient, range: { fromTime?:
   }
 }
 
-export async function invoiceLines(client: ReadOnlyClient, invID: number): Promise<InvoiceLine[]> {
-  const r = await client.read(INVOICE_VIEW + invID, { _model: ["+", { order: ["+", "itemList"] }] });
-  return complete(r.order?.itemList, `invoice ${r.invNo ?? invID}`).map((l) => ({
-    soiID: l.id,
-    title: String(l.title ?? ""),
-    qty: Number(l.qty ?? 0),
-    sales: Number(l.sales ?? 0),
-    tax: Number(l.saleTax ?? 0),
-  }));
-}
+const toLine = (l: Row): InvoiceLine => ({
+  soiID: l.id,
+  title: String(l.title ?? ""),
+  qty: Number(l.qty ?? 0),
+  sales: Number(l.sales ?? 0),
+  tax: Number(l.saleTax ?? 0),
+});
 
 // ---------------------------------------------------------------- report
 
@@ -225,33 +236,32 @@ export interface ReportRow extends Finding {
   invNo: string;
 }
 
-export async function audit(client: ReadOnlyClient, range: { fromTime?: string; toTime?: string }, progress = (_: string) => {}) {
+export async function audit(client: ReadOnlyClient, range: { fromTime?: string; toTime?: string }) {
   const allowances = await listAllowances(client, range);
-  const cache = new Map<number, InvoiceLine[]>();
   const rows: ReportRow[] = [];
   let customItems = 0;
-  for (const [n, aw] of allowances.entries()) {
-    if (n % 25 === 0) progress(`checking ${n + 1}/${allowances.length}`);
-    const byInvoice = new Map<number, { invNo: string; items: CreditedItem[] }>();
+  for (const aw of allowances) {
+    const byInvoice = new Map<number, CreditedItem[]>();
     for (const it of complete(aw.itemList, `allowance ${aw.awNo}`)) {
       if (it.soldItem?.id == null || it.invoice?.id == null) {
         customItems++;
         continue;
       }
-      const group = byInvoice.get(it.invoice.id) ?? { invNo: String(it.invoice.invNo ?? ""), items: [] };
-      group.items.push({
+      const items = byInvoice.get(it.invoice.id) ?? [];
+      items.push({
         soiID: it.soldItem.id,
         title: String(it.title ?? ""),
         qty: Number(it.qty ?? 0),
         amount: Number(it.amount ?? 0),
         tax: Number(it.tax ?? 0),
       });
-      byInvoice.set(it.invoice.id, group);
+      byInvoice.set(it.invoice.id, items);
     }
-    for (const [invID, { invNo, items }] of byInvoice) {
-      if (!cache.has(invID)) cache.set(invID, await invoiceLines(client, invID));
-      for (const f of auditAllowance(items, cache.get(invID)!)) {
-        rows.push({ awNo: String(aw.awNo ?? aw.id), allowTime: String(aw.allowTime ?? ""), invNo, ...f });
+    for (const [invID, items] of byInvoice) {
+      const inv = complete(aw.invoices, `allowance ${aw.awNo}`).find((i) => i.id === invID);
+      const lines = complete(inv?.order?.itemList, `invoice ${inv?.invNo ?? invID}`).map(toLine);
+      for (const f of auditAllowance(items, lines)) {
+        rows.push({ awNo: String(aw.awNo ?? aw.id), allowTime: String(aw.allowTime ?? ""), invNo: String(inv!.invNo ?? ""), ...f });
       }
     }
   }
@@ -342,7 +352,6 @@ async function main(): Promise<void> {
       ...(args.from ? { fromTime: `${args.from} 00:00:00` } : {}),
       ...(args.to ? { toTime: `${args.to} 23:59:59` } : {}),
     },
-    (m) => console.error(m),
   );
   if (args.csv) process.stdout.write(toCsv(rows));
   else if (rows.length) console.log("\n" + toText(rows));

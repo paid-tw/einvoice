@@ -1,8 +1,8 @@
 # ezreceipt
 
 `audit-allowances.ts` lists the 折讓單 that `@paid-tw/einvoice-ezreceipt` **0.2.5 and
-earlier** may have filed wrongly. It is **read-only**: it can only call login,
-`allowance/list` and `invoice/view`, and refuses any other path before the network.
+earlier** may have filed wrongly. It is **read-only**: it can only call login and
+`allowance/list`, and refuses any other path before the network.
 
 This is an internal repo tool, not a published package. It needs only bun.
 
@@ -39,7 +39,10 @@ working. To avoid the login, pass the current token as `EZRECEIPT_TOKEN`.
 
 - The API does not record which item the caller meant, so a wrong line is never certain.
 - `wrong-tax` looks at every allowance, including those issued from the web console.
-- Voided allowances are left out. Tax differences under NT$1 count as rounding.
+- Voided allowances are left out. Tax differences under NT$1 count as rounding, and so do
+  the few dollars by which one invoice line may absorb the rounding of the total.
+- "probably not from the adapter" means the tax is right for a partial credit. Those
+  versions always sent the whole line's tax, unless the caller set `itemTax`.
 - Exit code 1 means the audit did not finish. It never reports on partial data.
 
 To correct one, void the allowance and issue it again with a fixed version.
