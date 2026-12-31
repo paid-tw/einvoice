@@ -133,6 +133,21 @@ describe("token auth", () => {
     });
   });
 
+  it("tags a throttled request RATE_LIMITED (the -40 envelope, or a proxy's 429)", async () => {
+    server.use(http.post(url("/admin/user/login"), () => okToken()));
+    for (const reply of [
+      () => HttpResponse.json({ code: -40, message: "請求過於頻繁" }, { status: 429 }),
+      () => new HttpResponse("<html>slow down</html>", { status: 429 }),
+      () => HttpResponse.json({ message: "Too many requests" }, { status: 429 }),
+    ]) {
+      server.use(http.post(url("/eInvoice/invoice/list"), reply));
+      await expect(client().request(EZRECEIPT_ENDPOINTS.list, {})).rejects.toMatchObject({
+        code: "PROVIDER",
+        reason: "rate_limited",
+      });
+    }
+  });
+
   it("targets the production host when mode is PRODUCTION", async () => {
     let hit = false;
     server.use(

@@ -42,6 +42,6 @@ export const file = (bytes: number[] = [0x25, 0x50, 0x44, 0x46], contentType = "
 export const loginHandler = (token = "tok_test") =>
   http.post(url("/admin/user/login"), () => okToken(token));
 
-/** A handler for `invoice/list { invNo }` resolving to a single invID. */
+/** A handler for `invoice/list { prop: "invNo" }` resolving to a single invID. */
 export const listResolves = (invNo: string, invID: number) =>
   http.post(url("/eInvoice/invoice/list"), () => ok({ list: [{ invNo, invID }], entries: 1 }));

@@ -11,6 +11,7 @@ back-office portals over HTTP for bulk operations the public APIs don't expose.
 | tool | what |
 |------|------|
 | [`ezpay-backend/`](./ezpay-backend) | Pure-HTTP client + reference for the **ezPay 加值中心** backend — chiefly bulk monthly invoice-detail CSV export. Includes offline MSW tests. |
+| [`ezreceipt/`](./ezreceipt) | Read-only audit that lists **ezReceipt 易發票** 折讓單 which `@paid-tw/einvoice-ezreceipt` ≤ 0.2.5 may have filed with the wrong tax or line. Includes offline tests. |
 | [`nat/`](./nat) | Headless client + reference for the **財政部 電子發票整合服務平台** (`einvoice.nat.gov.tw`) 營業人 side — pull 進項/銷項 invoices and 折讓單 from the MoF source, with automated OCR-captcha login. |
 
 ## Conventions

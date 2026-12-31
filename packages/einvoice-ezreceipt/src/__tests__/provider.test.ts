@@ -2,6 +2,7 @@ import { Capability, supports } from "@paid-tw/einvoice";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { EZRECEIPT_ENDPOINTS as EP, ezreceiptTaxType } from "../index.js";
+import { allowanceLineTax, matchInvoiceLines } from "../mapping.js";
 import { fail, file, listResolves, loginHandler, ok, server, testProvider, url } from "./server.js";
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
@@ -250,11 +251,34 @@ describe("issue", () => {
     expect(cap.body?.buyer).toBeUndefined(); // barcode carrier → no member buyer
   });
 
-  it("rejects an invoice with no ubn / carrier / donation", async () => {
-    server.use(loginHandler());
-    await expect(testProvider().issue({ ...b2cInput, carrier: undefined })).rejects.toMatchObject({
-      code: "VALIDATION",
-    });
+  it("issues a paper 證明聯 (carrierType 10) with no ubn / carrier / donation", async () => {
+    const cap: { body?: Record<string, unknown> } = {};
+    server.use(loginHandler(), issueCapture(cap));
+    await testProvider().issue({ ...b2cInput, carrier: undefined });
+    expect(cap.body?.carrier).toEqual({ carrierType: 10 });
+    expect(cap.body?.buyer).toBeUndefined();
+    expect(cap.body?.issueTo).toBeUndefined();
+  });
+
+  it("asks for the 隨機碼 and issue time, and dates the invoice by the latter", async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      loginHandler(),
+      http.post(url(EP.issue), async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return ok({
+          id: 999,
+          invNo: "SX60721900",
+          randNo: "6611",
+          invoiceTime: "2026-06-17 23:00:00",
+          createTime: "2026-06-18 06:32:38",
+        });
+      }),
+    );
+    const res = await testProvider().issue(b2cInput);
+    expect(body?._model).toEqual(["+", "randNo", "invoiceTime"]);
+    expect(res.randomCode).toBe("6611");
+    expect(res.invoiceDate.toISOString()).toBe("2026-06-17T15:00:00.000Z");
   });
 
   it("maps ezPay's 1015 (no usable 字軌) to NUMBER_EXHAUSTED", async () => {
@@ -283,6 +307,20 @@ describe("void", () => {
     const res = await testProvider().void({ invoiceNumber: "SX60721900", reason: "客戶取消" });
     expect(res.status).toBe("VOIDED");
     expect(voidBody).toMatchObject({ voidReason: "客戶取消" });
+  });
+
+  it("looks the number up with the documented prop/propValue filter", async () => {
+    let listBody: Record<string, unknown> | undefined;
+    server.use(
+      loginHandler(),
+      http.post(url(EP.list), async ({ request }) => {
+        listBody = (await request.json()) as Record<string, unknown>;
+        return ok({ list: [{ invNo: "SX60721900", invID: 999 }], entries: 1 });
+      }),
+      http.post(url(EP.void(999)), () => ok({ invID: "999" })),
+    );
+    await testProvider().void({ invoiceNumber: "SX60721900", reason: "x" });
+    expect(listBody).toEqual({ prop: "invNo", propValue: "SX60721900", _ps: 1 });
   });
 
   it("uses providerOptions.invID directly (no list lookup)", async () => {
@@ -379,18 +417,46 @@ describe("query", () => {
     });
   });
 
-  it("maps procState 13 (作廢) and 30 (註銷) to VOIDED", async () => {
-    for (const procState of [13, 30]) {
-      server.use(
-        loginHandler(),
-        http.post(url(EP.view(999)), () => ok({ ...viewResult, procState })),
-      );
-      const res = await testProvider().query({
-        invoiceNumber: "SX60721900",
-        providerOptions: { invID: 999 },
-      });
-      expect(res.status).toBe("VOIDED");
-    }
+  it.each([
+    [11, "ISSUED"],
+    [13, "VOIDED"], // 作廢
+    [14, "VOIDED"], // 確認作廢 (交換)
+    [15, "ISSUED"], // 退回 — awaiting the seller's confirmation
+    [16, "VOIDED"], // 確認退回 (交換)
+    [30, "VOIDED"], // 註銷
+  ])("maps procState %i to %s", async (procState, status) => {
+    server.use(
+      loginHandler(),
+      http.post(url(EP.view(999)), () => ok({ ...viewResult, procState })),
+    );
+    const res = await testProvider().query({
+      invoiceNumber: "SX60721900",
+      providerOptions: { invID: 999 },
+    });
+    expect(res.status).toBe(status);
+  });
+
+  it("reads `sales` as the line total and derives the unit price", async () => {
+    server.use(
+      loginHandler(),
+      http.post(url(EP.view(999)), () =>
+        ok({
+          ...viewResult,
+          prodList: [
+            { title: "A", qty: 3, sales: 300 },
+            { title: "B", qty: 3, sales: 100 },
+          ],
+        }),
+      ),
+    );
+    const { items } = await testProvider().query({
+      invoiceNumber: "SX60721900",
+      providerOptions: { invID: 999 },
+    });
+    expect(items).toMatchObject([
+      { quantity: 3, unitPrice: 100, amount: 300 },
+      { quantity: 3, unitPrice: 33.3333, amount: 100 },
+    ]);
   });
 
   it("throws VALIDATION when neither invoiceNumber nor invID is given", async () => {
@@ -405,7 +471,9 @@ describe("allowance", () => {
     server.use(
       loginHandler(),
       listResolves("SX60721900", 999),
-      http.post(url(EP.view(999)), () => ok({ prodList: [{ soiID: 236520, saleTax: 5 }] })),
+      http.post(url(EP.view(999)), () =>
+        ok({ prodList: [{ soiID: 236520, title: "商品", saleTax: 5 }] }),
+      ),
       http.post(url(EP.allowanceCreate), async ({ request }) => {
         allowBody = (await request.json()) as Record<string, unknown>;
         return ok({ awID: 883, awNo: "S26SX607219001", createTime: "2026-06-18 06:39:52" });
@@ -429,7 +497,7 @@ describe("allowance", () => {
     let body: Record<string, unknown> | undefined;
     server.use(
       loginHandler(),
-      http.post(url(EP.view(7)), () => ok({ prodList: [{ soiID: 1, saleTax: 5 }] })),
+      http.post(url(EP.view(7)), () => ok({ prodList: [{ soiID: 1, title: "x", saleTax: 5 }] })),
       http.post(url(EP.allowanceCreate), async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return ok({ awID: 1, awNo: "A" });
@@ -449,7 +517,7 @@ describe("allowance", () => {
     let allowBody: Record<string, unknown> | undefined;
     server.use(
       loginHandler(),
-      http.post(url(EP.view(999)), () => ok({ prodList: [{ soiID: 1, saleTax: 5 }] })),
+      http.post(url(EP.view(999)), () => ok({ prodList: [{ soiID: 1, title: "x", saleTax: 5 }] })),
       http.post(url(EP.allowanceCreate), async ({ request }) => {
         allowBody = (await request.json()) as Record<string, unknown>;
         return ok({ awID: 1, awNo: "A" });
@@ -463,6 +531,253 @@ describe("allowance", () => {
       providerOptions: { invID: 999, itemTax: [3] },
     });
     expect(allowBody?.prodList).toMatchObject([{ tax: 3 }]);
+  });
+});
+
+describe("allowance line matching", () => {
+  const item = (description: string, amount = 100) => ({
+    description,
+    quantity: 1,
+    unitPrice: amount,
+    amount,
+  });
+  const A = { soiID: 1, title: "A", qty: 1, sales: 300, saleTax: 15 };
+  const B = { soiID: 2, title: "B", qty: 1, sales: 100, saleTax: 5 };
+
+  it("credits the named line, not the first one, when only a later line is credited", async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      loginHandler(),
+      http.post(url(EP.view(7)), () => ok({ prodList: [A, B] })),
+      http.post(url(EP.allowanceCreate), async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return ok({ awID: 1, awNo: "S1" });
+      }),
+    );
+    await testProvider().allowance({
+      invoiceNumber: "SX1",
+      allowanceId: "A1",
+      items: [item("B")],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+      providerOptions: { invID: 7 },
+    });
+    expect(body?.prodList).toEqual([{ soiID: 2, qty: 1, amount: 100, tax: 5 }]);
+  });
+
+  it("files nothing when an item can't be matched", async () => {
+    server.use(
+      loginHandler(),
+      http.post(url(EP.view(7)), () => ok({ prodList: [A, B] })),
+      // no allowance/create handler: reaching it would fail the test
+    );
+    await expect(
+      testProvider().allowance({
+        invoiceNumber: "SX1",
+        allowanceId: "A1",
+        items: [item("退貨")],
+        amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+        providerOptions: { invID: 7 },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("soiIDs") });
+  });
+
+  it("matches by description in any order, ignoring surrounding spaces", () => {
+    expect(matchInvoiceLines([item(" B "), item("A")], [A, B])).toEqual([B, A]);
+  });
+
+  it("rejects an ambiguous description, but not a line-by-line full credit", () => {
+    const twins = [A, { ...B, title: "A" }]; // same description, 300 and 100
+    expect(() => matchInvoiceLines([item("A")], twins)).toThrow("matches 2 lines");
+    expect(matchInvoiceLines([item("A", 300), item("A", 100)], twins)).toEqual(twins);
+    // Reordered or partial, position says nothing about which "A" is meant.
+    expect(() => matchInvoiceLines([item("A", 100), item("A", 300)], twins)).toThrow("matches 2");
+    expect(() => matchInvoiceLines([item("A", 50), item("A", 100)], twins)).toThrow("matches 2");
+  });
+
+  it("accepts rounded amounts in a full credit of unrounded tax-inclusive lines", () => {
+    const line = { title: "A", qty: 1, sales: 285.7143, saleTax: 14.2857 };
+    const twins = [
+      { ...line, soiID: 1 },
+      { ...line, soiID: 2 },
+    ];
+    expect(matchInvoiceLines([item("A", 286), item("A", 285)], twins)).toEqual(twins);
+  });
+
+  it("rejects two items that would credit the same line", () => {
+    expect(() => matchInvoiceLines([item("A"), item("A")], [A, B])).toThrow("same line");
+  });
+
+  it("uses explicit soiIDs, which must be lines of the invoice, one per item", () => {
+    expect(matchInvoiceLines([item("退貨")], [A, B], ["2"])).toEqual([B]);
+    expect(() => matchInvoiceLines([item("A")], [A, B], [9])).toThrow("soiID 9");
+    expect(() => matchInvoiceLines([item("A")], [A, B], [1, 2])).toThrow("one soiID per");
+  });
+});
+
+describe("allowanceLineTax", () => {
+  const item = (amount: number, taxType?: "TAXABLE" | "TAX_FREE") => ({
+    description: "x",
+    quantity: 1,
+    unitPrice: amount,
+    amount,
+    ...(taxType ? { taxType } : {}),
+  });
+
+  it("keeps the invoice lines' own tax when whole lines are credited", () => {
+    const lines = [
+      { qty: 1, sales: 95.2381, saleTax: 4.7619 },
+      { qty: 1, sales: 104.7619, saleTax: 5.2381 },
+    ];
+    expect(allowanceLineTax([item(95.2381), item(104.7619)], lines, 10)).toEqual([4.7619, 5.2381]);
+  });
+
+  it("does not take a partial credit for a whole line when the rounded tax is the same", () => {
+    const lines = [{ qty: 1, sales: 104.7619, saleTax: 5.2381 }];
+    expect(allowanceLineTax([item(100)], lines, 5)).toEqual([5]);
+  });
+
+  it("credits the declared tax, not the whole line's, on a partial credit", () => {
+    expect(allowanceLineTax([item(100)], [{ saleTax: 15 }], 5)).toEqual([5]);
+  });
+
+  it("splits over several lines in integers that sum to the declared tax", () => {
+    const lines = [{ saleTax: 15 }, { saleTax: 15 }, { saleTax: 15 }];
+    expect(allowanceLineTax([item(100), item(100), item(100)], lines, 16)).toEqual([6, 5, 5]);
+  });
+
+  it("puts no tax on untaxed lines (by the invoice line, or the item's own taxType)", () => {
+    const lines = [
+      { saleTax: 15, taxType: 1 },
+      { saleTax: 0, taxType: 3 },
+    ];
+    expect(allowanceLineTax([item(100), item(100)], lines, 5)).toEqual([5, 0]);
+    expect(allowanceLineTax([item(100), item(100, "TAX_FREE")], [{ saleTax: 15 }], 5)).toEqual([
+      5, 0,
+    ]);
+  });
+});
+
+describe("v1.1 data-model output (accounts opened after 2024-07-01)", () => {
+  const defaults = {
+    id: 999,
+    invNo: "SX60721900",
+    period: "202605",
+    procState: 11,
+    createTime: "2026-06-18 06:32:38",
+    carrier: { id: 2, carrierType: 2, GUINo: "53538851" },
+  };
+  const full = {
+    ...defaults,
+    randNo: "6611",
+    invoiceTime: "2026-06-18 06:32:38",
+    buyer: { name: "買受人", GUINo: null, addr: "台北", phone: null, emailAddr: "m@x.com" },
+    order: {
+      id: 5,
+      orderNo: "ORDER_1",
+      salesAmount: 300,
+      discount: 10, // informational — not deducted from the invoice
+      taxAmount: 15,
+      itemList: {
+        list: [{ id: 236520, title: "商品", qty: 3, sales: 300, saleTax: 15, taxType: 1 }],
+        entries: 1,
+      },
+    },
+  };
+
+  /** Answers like the documented server: default fields unless `_model` asks for more. */
+  const modelView = (seen: unknown[], withModel: unknown = full) =>
+    http.post(url(EP.view(999)), async ({ request }) => {
+      const body = (await request.json()) as { _model?: unknown };
+      seen.push(body);
+      return ok(body._model ? withModel : defaults);
+    });
+  const modelList = http.post(url(EP.list), () => ok({ list: [defaults], entries: 1 }));
+
+  it("queries by number, requesting the fields the defaults omit", async () => {
+    const seen: unknown[] = [];
+    server.use(loginHandler(), modelList, modelView(seen));
+    const p = testProvider();
+    const res = await p.query({ invoiceNumber: "SX60721900" });
+    expect(res).toMatchObject({
+      invoiceNumber: "SX60721900",
+      randomCode: "6611",
+      orderId: "ORDER_1",
+      amount: { salesAmount: 300, taxAmount: 15, totalAmount: 315 },
+      buyer: { name: "買受人", ubn: "53538851", address: "台北", email: "m@x.com" },
+      items: [{ description: "商品", quantity: 3, unitPrice: 100, amount: 300 }],
+    });
+    expect(res.invoiceDate.toISOString()).toBe("2026-06-17T22:32:38.000Z");
+    expect(res.raw).toEqual(full);
+    // The output version is learned once: the next view asks for the fields directly.
+    await p.query({ invoiceNumber: "SX60721900" });
+    const selector = {
+      _model: ["+", "randNo", "invoiceTime", "buyer", { order: ["+", "itemList"] }],
+    };
+    expect(seen).toEqual([{}, selector, selector]);
+  });
+
+  it("credits an invoice by its line ids, then voids the allowance by number", async () => {
+    let created: Record<string, unknown> | undefined;
+    let voided = false;
+    server.use(
+      loginHandler(),
+      modelList,
+      modelView([]),
+      http.post(url(EP.allowanceCreate), async ({ request }) => {
+        created = (await request.json()) as Record<string, unknown>;
+        return ok({ id: 883, awNo: "S26SX607219001", allowTime: "2026-06-18 06:39:52" });
+      }),
+      http.post(url(EP.allowanceList), () => ok({ list: [{ id: 883, awNo: "S26SX607219001" }] })),
+      http.post(url(EP.allowanceVoid(883)), () => {
+        voided = true;
+        return ok({ awID: "883" });
+      }),
+    );
+    const p = testProvider();
+    const al = await p.allowance({
+      invoiceNumber: "SX60721900",
+      allowanceId: "A1",
+      items: [{ description: "商品", quantity: 1, unitPrice: 100, amount: 100 }],
+      amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
+    });
+    expect(created?.prodList).toEqual([{ soiID: 236520, qty: 1, amount: 100, tax: 5 }]);
+    expect(al.allowanceDate.toISOString()).toBe("2026-06-17T22:39:52.000Z");
+    await p.voidAllowance({ invoiceNumber: "SX60721900", allowanceNumber: al.allowanceNumber });
+    expect(voided).toBe(true);
+  });
+
+  it("fails loudly rather than reporting zero amounts when the order is missing", async () => {
+    server.use(loginHandler(), modelList, modelView([], defaults));
+    await expect(testProvider().query({ invoiceNumber: "SX60721900" })).rejects.toMatchObject({
+      code: "PROVIDER",
+    });
+  });
+
+  it("fails loudly when only some of the invoice's lines come back", async () => {
+    const partial = { ...full.order.itemList, entries: 2 };
+    server.use(
+      loginHandler(),
+      modelList,
+      modelView([], { ...full, order: { ...full.order, itemList: partial } }),
+    );
+    await expect(testProvider().query({ invoiceNumber: "SX60721900" })).rejects.toMatchObject({
+      code: "PROVIDER",
+    });
+  });
+
+  it("leaves the v1.0 view request untouched", async () => {
+    const seen: unknown[] = [];
+    server.use(
+      loginHandler(),
+      http.post(url(EP.view(7)), async ({ request }) => {
+        seen.push(await request.json());
+        return ok({ invID: 7, invNo: "SX1", procState: 11 });
+      }),
+    );
+    const p = testProvider();
+    await p.query({ invoiceNumber: "SX1", providerOptions: { invID: 7 } });
+    await p.query({ invoiceNumber: "SX1", providerOptions: { invID: 7 } });
+    expect(seen).toEqual([{}, {}]);
   });
 });
 

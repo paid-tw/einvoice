@@ -25,7 +25,19 @@ import {
 import { EzreceiptClient } from "./client.js";
 import { type EzreceiptConfig } from "./config.js";
 import { ENDPOINTS } from "./endpoints.js";
-import { CARRIER_TYPE, carrierInfo, toBuyer, toProdItem } from "./mapping.js";
+import {
+  allowanceLineTax,
+  CARRIER_TYPE,
+  carrierInfo,
+  ezreceiptStatus,
+  fromInvoiceModel,
+  INVOICE_VIEW_MODEL,
+  isModelOutput,
+  matchInvoiceLines,
+  PAPER_CARRIER_TYPE,
+  toBuyer,
+  toProdItem,
+} from "./mapping.js";
 import type {
   AllowanceQuotaItem,
   BusinessInfo,
@@ -65,6 +77,8 @@ export class EzreceiptProvider implements InvoiceProvider {
   ]);
 
   private readonly client: EzreceiptClient;
+  /** Set once a view shows this account gets v1.1 "data model" output. */
+  private modelOutput = false;
 
   constructor(private readonly config: EzreceiptConfig) {
     this.client = new EzreceiptClient(config);
@@ -82,7 +96,8 @@ export class EzreceiptProvider implements InvoiceProvider {
     );
     return {
       invoiceNumber: String(r.invNo ?? ""),
-      invoiceDate: parseTaipeiDate(r.createTime ?? r.invoiceTime),
+      // invoiceTime is the date on the invoice; createTime is when the call was made.
+      invoiceDate: parseTaipeiDate(r.invoiceTime ?? r.createTime),
       randomCode: String(r.randNo ?? ""),
       orderId: input.orderId,
       totalAmount: input.amount.totalAmount,
@@ -110,13 +125,16 @@ export class EzreceiptProvider implements InvoiceProvider {
   }
 
   /**
-   * 開立折讓證明單. Credits invoice lines by their `soiID` (resolved from the
-   * invoice unless supplied). `amount` is the tax-exclusive credit per line.
+   * 開立折讓證明單. Each item credits the invoice line with the same description;
+   * when that is missing or ambiguous it throws VALIDATION, and
+   * `providerOptions.soiIDs` (one per item) picks the lines instead. `amount` is the tax-exclusive credit per line; the
+   * per-line tax follows `amount.taxAmount` unless `providerOptions.itemTax` is set.
    */
   async allowance(input: AllowanceInput): Promise<AllowanceResult> {
     parseInput(allowanceInputSchema, input, "ezreceipt");
     const opts = (input.providerOptions ?? {}) as {
       invID?: number;
+      soiIDs?: Array<string | number>;
       itemTax?: number[];
       allowTime?: string;
       needConfirm?: boolean;
@@ -124,14 +142,18 @@ export class EzreceiptProvider implements InvoiceProvider {
     const invID = await this.resolveInvID(input.invoiceNumber, input.providerOptions);
     // The invoice line ids (soiID) come from a view; the create call keys off
     // those (no path id), so the credited invoice is identified per line.
-    const invoice = await this.client.request<Record<string, unknown>>(ENDPOINTS.view(invID), {});
-    const lines = (invoice.prodList as Array<Record<string, unknown>> | undefined) ?? [];
+    const { view } = await this.viewInvoice(invID);
+    const lines = matchInvoiceLines(
+      input.items,
+      (view.prodList as Array<Record<string, unknown>> | undefined) ?? [],
+      opts.soiIDs,
+    );
+    const lineTax = allowanceLineTax(input.items, lines, input.amount.taxAmount);
     const prodList = input.items.map((item, i) => ({
-      soiID: lines[i]?.soiID,
+      soiID: lines[i]!.soiID,
       qty: item.quantity,
       amount: item.amount, // 稅前小計
-      // Full-line credit: reuse the invoice line's tax; override per line via providerOptions.itemTax.
-      tax: opts.itemTax?.[i] ?? Number(lines[i]?.saleTax ?? 0),
+      tax: opts.itemTax?.[i] ?? lineTax[i],
     }));
     const r = await this.client.request<Record<string, unknown>>(ENDPOINTS.allowanceCreate, {
       prodList,
@@ -141,7 +163,8 @@ export class EzreceiptProvider implements InvoiceProvider {
     return {
       allowanceNumber: String(r.awNo ?? ""),
       invoiceNumber: input.invoiceNumber,
-      allowanceDate: parseTaipeiDate(r.createTime),
+      // v1.1 output has no createTime by default, only allowTime.
+      allowanceDate: parseTaipeiDate(r.createTime ?? r.allowTime),
       totalAmount: input.amount.totalAmount,
       raw: r,
     };
@@ -149,7 +172,8 @@ export class EzreceiptProvider implements InvoiceProvider {
 
   /**
    * 作廢折讓. Keyed by the allowance's internal `awID` — pass it via
-   * `providerOptions.awID` (from the allowance result's `raw.awID`).
+   * `providerOptions.awID` (the allowance result's `raw.awID`, or `raw.id` on a
+   * v1.1 account), or let the provider resolve it from the allowance number.
    */
   async voidAllowance(input: VoidAllowanceInput): Promise<VoidAllowanceResult> {
     parseInput(voidAllowanceInputSchema, input, "ezreceipt");
@@ -167,7 +191,7 @@ export class EzreceiptProvider implements InvoiceProvider {
   async query(input: QueryInvoiceInput): Promise<QueryInvoiceResult> {
     parseInput(queryInvoiceInputSchema, input, "ezreceipt");
     const invID = await this.resolveInvID(input.invoiceNumber, input.providerOptions);
-    const r = await this.client.request<Record<string, unknown>>(ENDPOINTS.view(invID), {});
+    const { view: r, raw } = await this.viewInvoice(invID);
     const sales = Number(r.salesAmount ?? 0);
     const tax = Number(r.taxAmount ?? 0);
     const buyer = (r.buyer ?? {}) as Record<string, unknown>;
@@ -176,10 +200,7 @@ export class EzreceiptProvider implements InvoiceProvider {
       invoiceDate: parseTaipeiDate(r.invoiceTime),
       randomCode: String(r.randNo ?? ""),
       orderId: r.orderNo ? String(r.orderNo) : undefined,
-      // procState: 11 已開立, 13 已作廢, 30 已註銷 — both 13 and 30 are cancelled.
-      status: ["13", "30"].includes(String(r.procState))
-        ? InvoiceStatus.VOIDED
-        : InvoiceStatus.ISSUED,
+      status: ezreceiptStatus(r.procState),
       amount: { salesAmount: sales, taxAmount: tax, totalAmount: sales + tax },
       buyer: {
         name: buyer.name ? String(buyer.name) : undefined,
@@ -191,18 +212,22 @@ export class EzreceiptProvider implements InvoiceProvider {
       items: ((r.prodList as Array<Record<string, unknown>>) ?? []).map((p) => ({
         description: String(p.title ?? ""),
         quantity: Number(p.qty ?? 0),
-        unitPrice: Number(p.sales ?? 0),
+        // A view's `sales` is the LINE total, although the spec calls it 單價
+        // (verified on tryapi: 3 × 100 reads back as qty 3, sales 300).
+        unitPrice: Number((Number(p.sales ?? 0) / (Number(p.qty) || 1)).toFixed(4)),
         amount: Number(p.sales ?? 0),
         unit: p.unit ? String(p.unit) : undefined,
       })),
-      raw: r,
+      raw,
     };
   }
 
   /**
    * 條列發票 — list issued invoices for reconciliation/reporting. The API needs a
    * `period` (or a fromTime/toTime range); it can't reach back more than 5 years.
-   * Returns the raw invoice rows plus the total `entries` count (for paging).
+   * Returns the raw invoice rows plus the total `entries` count (for paging). The
+   * rows are as the API sends them: v1.1 accounts get the slimmer data-model rows
+   * (`id` instead of `invID`, no amounts) — use {@link EzreceiptProvider.query} for those.
    */
   async listInvoices(
     input: ListInvoicesInput = {},
@@ -603,8 +628,36 @@ export class EzreceiptProvider implements InvoiceProvider {
   }
 
   /**
+   * `invoice/view`, in the v1.0 layout whichever output version the account gets.
+   * v1.0 accounts get the same request as ever; once a reply turns out to be v1.1
+   * (whose defaults omit the amounts, buyer and lines) those fields are requested
+   * explicitly. `raw` is the untouched API response.
+   */
+  private async viewInvoice(
+    invID: string | number,
+  ): Promise<{ view: Record<string, unknown>; raw: Record<string, unknown> }> {
+    if (!this.modelOutput) {
+      const raw = await this.client.request<Record<string, unknown>>(ENDPOINTS.view(invID), {});
+      if (!isModelOutput(raw)) return { view: raw, raw };
+      this.modelOutput = true;
+    }
+    const raw = await this.client.request<Record<string, unknown>>(ENDPOINTS.view(invID), {
+      _model: INVOICE_VIEW_MODEL,
+    });
+    const view = fromInvoiceModel(raw);
+    if (!view) {
+      throw new InvoiceError("ezReceipt did not return the invoice's order details", {
+        provider: "ezreceipt",
+        code: InvoiceErrorCode.PROVIDER,
+        raw,
+      });
+    }
+    return { view, raw };
+  }
+
+  /**
    * Resolve the internal invID: `providerOptions.invID` if given (fastest),
-   * else look it up by invoice number via `invoice/list { invNo }`.
+   * else look it up by invoice number via `invoice/list { prop, propValue }`.
    */
   private async resolveInvID(
     invoiceNumber: string | undefined,
@@ -613,14 +666,11 @@ export class EzreceiptProvider implements InvoiceProvider {
     const invID = providerOptions?.invID;
     if (invID != null) return invID as string | number;
     if (!invoiceNumber) throw fail("either invoiceNumber or providerOptions.invID is required");
-    const r = await this.client.request<{ list?: Array<{ invNo?: string; invID?: number }> }>(
-      ENDPOINTS.list,
-      {
-        invNo: invoiceNumber,
-        _ps: 1,
-      },
-    );
-    const found = (r.list ?? []).find((x) => x.invNo === invoiceNumber)?.invID;
+    const r = await this.client.request<{
+      list?: Array<{ invNo?: string; invID?: number; id?: number }>;
+    }>(ENDPOINTS.list, { prop: "invNo", propValue: invoiceNumber, _ps: 1 });
+    const row = (r.list ?? []).find((x) => x.invNo === invoiceNumber);
+    const found = row?.invID ?? row?.id; // v1.1 output names it `id`
     if (found == null) {
       throw new InvoiceError(`ezReceipt invoice ${invoiceNumber} not found`, {
         provider: "ezreceipt",
@@ -642,14 +692,11 @@ export class EzreceiptProvider implements InvoiceProvider {
     const awID = providerOptions?.awID;
     if (awID != null) return awID as string | number;
     if (!allowanceNumber) throw fail("either allowanceNumber or providerOptions.awID is required");
-    const r = await this.client.request<{ list?: Array<{ awNo?: string; awID?: number }> }>(
-      ENDPOINTS.allowanceList,
-      {
-        awNo: allowanceNumber,
-        _ps: 1,
-      },
-    );
-    const found = (r.list ?? []).find((x) => x.awNo === allowanceNumber)?.awID;
+    const r = await this.client.request<{
+      list?: Array<{ awNo?: string; awID?: number; id?: number }>;
+    }>(ENDPOINTS.allowanceList, { awNo: allowanceNumber, _ps: 1 });
+    const row = (r.list ?? []).find((x) => x.awNo === allowanceNumber);
+    const found = row?.awID ?? row?.id; // v1.1 output names it `id`
     if (found == null) {
       throw new InvoiceError(`ezReceipt allowance ${allowanceNumber} not found`, {
         provider: "ezreceipt",
@@ -694,6 +741,8 @@ export class EzreceiptProvider implements InvoiceProvider {
       ...(opts.winvNo ? { winvNo: opts.winvNo } : {}),
       ...(opts.randNo ? { randNo: opts.randNo } : {}),
       ...(opts.accCode ? { accCode: opts.accCode } : {}),
+      // Neither is in the default reply. `issue` honours _model on v1.0 accounts too.
+      _model: ["+", "randNo", "invoiceTime"],
     };
     // A donation (carrierType 5) can't carry a 統編 (1054), so it's exclusive.
     // Otherwise a carrier and a 統編 (issueTo) may COEXIST — e.g. a mobile-barcode
@@ -715,8 +764,10 @@ export class EzreceiptProvider implements InvoiceProvider {
           ...(opts.isNonprofit != null ? { isNonprofit: opts.isNonprofit } : {}),
         };
       }
-      if (!input.carrier && !input.buyer.ubn && this.config.validatePayload !== false) {
-        throw fail("ezReceipt requires a buyer.ubn (B2B), a carrier, or a donation");
+      // Neither: a printed 證明聯, recorded against a guest. `buyer` is left out
+      // because the API would create a customer record from it.
+      if (!input.carrier && !input.buyer.ubn) {
+        body.carrier = { carrierType: PAPER_CARRIER_TYPE };
       }
     }
     return body;

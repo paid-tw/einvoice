@@ -26,7 +26,7 @@ export interface EzreceiptConfig extends BaseProviderConfig {
    * act on a specific store). Normal single-store accounts can omit it.
    */
   stID?: string | number;
-  /** Validate the issue payload locally before sending (default `true`). */
+  /** Check rules such as the void / revoke reason length locally (default `true`). */
   validatePayload?: boolean;
 }
 
