@@ -13,6 +13,8 @@ import { createEzreceiptProvider } from "../provider.js";
  * Issuing needs an open 測試字軌 for the current 期別 (add one in the web backend),
  * else every issue fails with 1015. Right after a period rolls over, set
  * EZRECEIPT_LIVE_DATE=YYYY-MM-DD to issue into the previous period's track instead.
+ * The backend submits the period by the BROWSER's time zone, not the one it shows:
+ * west of Taipei around a rollover, pick the next period and check the result.
  */
 const env = process.env;
 const live =

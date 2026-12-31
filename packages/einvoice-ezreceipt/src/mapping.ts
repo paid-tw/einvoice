@@ -122,6 +122,13 @@ export function fromInvoiceModel(r: Row): Row | undefined {
 }
 
 /**
+ * Does this item credit the whole line? Amounts may differ by rounding: a
+ * tax-inclusive line reads back unrounded (285.7143), but is credited as 286.
+ */
+const creditsWholeLine = (item: InvoiceItem, line: Row | undefined) =>
+  item.quantity === Number(line?.qty) && Math.abs(item.amount - Number(line?.sales)) < 1;
+
+/**
  * The invoice line each allowance item credits, aligned with `items`. Explicit
  * `soiIDs` win; otherwise an item matches the one line with its description. An
  * item that matches no line, or several, is rejected: guessing would file the
@@ -152,9 +159,12 @@ export function matchInvoiceLines(
 
   const sameTitle = (item: InvoiceItem, line: Row | undefined) =>
     item.description.trim() === String(line?.title ?? "").trim();
-  // Items that repeat the invoice line by line pair up by position, so a full
-  // credit works even when several lines share a description.
-  if (items.length === lines.length && items.every((item, i) => sameTitle(item, lines[i]))) {
+  // Items that repeat the whole invoice, line by line, pair up by position, so a
+  // full credit works even when several lines share a description.
+  if (
+    items.length === lines.length &&
+    items.every((item, i) => sameTitle(item, lines[i]) && creditsWholeLine(item, lines[i]))
+  ) {
     return lines;
   }
 
@@ -176,14 +186,15 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 /**
  * The tax to credit on each allowance line, given the invoice line each item
- * credits ({@link matchInvoiceLines}). When the credited invoice lines' own
- * tax already adds up to the declared `taxAmount` (whole lines credited) it is
- * used as is; otherwise (a partial credit) the declared tax is split over the
+ * credits ({@link matchInvoiceLines}). When whole lines are credited and their own
+ * tax adds up to the declared `taxAmount` it is used as is, which leaves no tax
+ * quota behind; otherwise (a partial credit) the declared tax is split over the
  * taxable lines in proportion to their amounts, in integers that sum exactly.
  */
 export function allowanceLineTax(items: InvoiceItem[], lines: Row[], taxAmount: number): number[] {
   const lineTax = items.map((_, i) => Number(lines[i]?.saleTax ?? 0));
-  if (Math.round(sum(lineTax)) === taxAmount) return lineTax;
+  const whole = items.every((item, i) => creditsWholeLine(item, lines[i]));
+  if (whole && Math.round(sum(lineTax)) === taxAmount) return lineTax;
 
   const taxable = items.map((item, i) =>
     item.taxType ? ezreceiptTaxType(item.taxType) === 1 : Number(lines[i]?.taxType ?? 1) === 1,

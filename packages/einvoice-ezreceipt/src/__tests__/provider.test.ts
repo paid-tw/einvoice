@@ -541,8 +541,8 @@ describe("allowance line matching", () => {
     unitPrice: amount,
     amount,
   });
-  const A = { soiID: 1, title: "A", saleTax: 15 };
-  const B = { soiID: 2, title: "B", saleTax: 5 };
+  const A = { soiID: 1, title: "A", qty: 1, sales: 300, saleTax: 15 };
+  const B = { soiID: 2, title: "B", qty: 1, sales: 100, saleTax: 5 };
 
   it("credits the named line, not the first one, when only a later line is credited", async () => {
     let body: Record<string, unknown> | undefined;
@@ -586,9 +586,21 @@ describe("allowance line matching", () => {
   });
 
   it("rejects an ambiguous description, but not a line-by-line full credit", () => {
-    const twins = [A, { ...A, soiID: 3 }];
+    const twins = [A, { ...B, title: "A" }]; // same description, 300 and 100
     expect(() => matchInvoiceLines([item("A")], twins)).toThrow("matches 2 lines");
-    expect(matchInvoiceLines([item("A"), item("A")], twins)).toEqual(twins);
+    expect(matchInvoiceLines([item("A", 300), item("A", 100)], twins)).toEqual(twins);
+    // Reordered or partial, position says nothing about which "A" is meant.
+    expect(() => matchInvoiceLines([item("A", 100), item("A", 300)], twins)).toThrow("matches 2");
+    expect(() => matchInvoiceLines([item("A", 50), item("A", 100)], twins)).toThrow("matches 2");
+  });
+
+  it("accepts rounded amounts in a full credit of unrounded tax-inclusive lines", () => {
+    const line = { title: "A", qty: 1, sales: 285.7143, saleTax: 14.2857 };
+    const twins = [
+      { ...line, soiID: 1 },
+      { ...line, soiID: 2 },
+    ];
+    expect(matchInvoiceLines([item("A", 286), item("A", 285)], twins)).toEqual(twins);
   });
 
   it("rejects two items that would credit the same line", () => {
@@ -612,8 +624,16 @@ describe("allowanceLineTax", () => {
   });
 
   it("keeps the invoice lines' own tax when whole lines are credited", () => {
-    const lines = [{ saleTax: 4.7619 }, { saleTax: 5.2381 }];
+    const lines = [
+      { qty: 1, sales: 95.2381, saleTax: 4.7619 },
+      { qty: 1, sales: 104.7619, saleTax: 5.2381 },
+    ];
     expect(allowanceLineTax([item(95.2381), item(104.7619)], lines, 10)).toEqual([4.7619, 5.2381]);
+  });
+
+  it("does not take a partial credit for a whole line when the rounded tax is the same", () => {
+    const lines = [{ qty: 1, sales: 104.7619, saleTax: 5.2381 }];
+    expect(allowanceLineTax([item(100)], lines, 5)).toEqual([5]);
   });
 
   it("credits the declared tax, not the whole line's, on a partial credit", () => {

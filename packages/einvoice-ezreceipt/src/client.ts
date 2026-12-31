@@ -108,6 +108,34 @@ export function mapEzreceiptReason(code: number): InvoiceErrorReason | undefined
 }
 
 /**
+ * Parse the response envelope. A reply without one came from something in between
+ * (a proxy, a gateway), so all it can tell us is its HTTP status.
+ */
+async function readEnvelope(res: Response): Promise<EzreceiptEnvelope> {
+  let body: unknown;
+  let cause: unknown;
+  try {
+    body = await res.json();
+  } catch (error) {
+    cause = error;
+  }
+  if (typeof (body as EzreceiptEnvelope | null | undefined)?.code === "number") {
+    return body as EzreceiptEnvelope;
+  }
+  throw new InvoiceError(
+    cause ? "ezReceipt returned a non-JSON response" : "ezReceipt returned an unexpected response",
+    {
+      provider: "ezreceipt",
+      code: InvoiceErrorCode.PROVIDER,
+      reason: res.status === 429 ? InvoiceErrorReason.RATE_LIMITED : undefined,
+      rawCode: String(res.status),
+      raw: body,
+      cause,
+    },
+  );
+}
+
+/**
  * Stateful ezReceipt client: holds the access token, logs in lazily, and
  * transparently re-logs in once on a `-3 Invalid token`. Throws an
  * {@link InvoiceError} on any non-zero `code`; returns the `value` on success.
@@ -176,11 +204,11 @@ export class EzreceiptClient {
     await this.ensureToken();
     let res = await this.postRaw(path, body);
     if (isJson(res)) {
-      const env = (await res.json()) as EzreceiptEnvelope;
+      const env = await readEnvelope(res);
       if (env.code !== -3) throw this.envError(env);
       await this.login();
       res = await this.postRaw(path, body);
-      if (isJson(res)) throw this.envError((await res.json()) as EzreceiptEnvelope);
+      if (isJson(res)) throw this.envError(await readEnvelope(res));
     }
     return {
       contentType: res.headers.get("content-type") ?? "application/octet-stream",
@@ -224,19 +252,7 @@ export class EzreceiptClient {
     path: string,
     body?: Record<string, unknown> | FormData,
   ): Promise<EzreceiptEnvelope> {
-    const res = await this.postRaw(path, body);
-    try {
-      return (await res.json()) as EzreceiptEnvelope;
-    } catch (cause) {
-      throw new InvoiceError("ezReceipt returned a non-JSON response", {
-        provider: "ezreceipt",
-        code: InvoiceErrorCode.PROVIDER,
-        // A proxy may answer 429 with an HTML page instead of the -40 envelope.
-        reason: res.status === 429 ? InvoiceErrorReason.RATE_LIMITED : undefined,
-        rawCode: String(res.status),
-        cause,
-      });
-    }
+    return readEnvelope(await this.postRaw(path, body));
   }
 
   /** Low-level POST returning the raw {@link Response} (NETWORK error on transport failure). */
