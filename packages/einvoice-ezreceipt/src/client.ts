@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { InvoiceError, InvoiceErrorCode, tracedFetch } from "@paid-tw/einvoice";
+import { InvoiceError, InvoiceErrorCode, InvoiceErrorReason, tracedFetch } from "@paid-tw/einvoice";
 import { type EzreceiptConfig, resolveBaseUrl } from "./config.js";
 import { ENDPOINTS } from "./endpoints.js";
 
@@ -100,6 +100,14 @@ export function mapEzreceiptError(code: number): InvoiceErrorCode {
 }
 
 /**
+ * Map a COIMOTION error code to an {@link InvoiceErrorReason}, when it implies one.
+ * `-40` is the throttle reply (HTTP 429): over 10 requests/s sustained for a minute.
+ */
+export function mapEzreceiptReason(code: number): InvoiceErrorReason | undefined {
+  return code === -40 ? InvoiceErrorReason.RATE_LIMITED : undefined;
+}
+
+/**
  * Stateful ezReceipt client: holds the access token, logs in lazily, and
  * transparently re-logs in once on a `-3 Invalid token`. Throws an
  * {@link InvoiceError} on any non-zero `code`; returns the `value` on success.
@@ -131,13 +139,7 @@ export class EzreceiptClient {
       passwd: hashPassword(this.config.accName, this.config.password),
     });
     if (env.code !== 0 || !env.token?.token) {
-      throw new InvoiceError(env.message || "ezReceipt login failed", {
-        provider: "ezreceipt",
-        code: mapEzreceiptError(env.code),
-        rawCode: String(env.code),
-        rawMessage: env.message,
-        raw: env,
-      });
+      throw this.envError(env, "ezReceipt login failed");
     }
     this.token = env.token.token;
     return this.token;
@@ -157,15 +159,7 @@ export class EzreceiptClient {
       await this.login();
       env = await this.post(path, body);
     }
-    if (env.code !== 0) {
-      throw new InvoiceError(env.message || `ezReceipt error ${env.code}`, {
-        provider: "ezreceipt",
-        code: mapEzreceiptError(env.code),
-        rawCode: String(env.code),
-        rawMessage: env.message,
-        raw: env,
-      });
-    }
+    if (env.code !== 0) throw this.envError(env);
     return (env.value ?? {}) as T;
   }
 
@@ -195,10 +189,11 @@ export class EzreceiptClient {
   }
 
   /** Build an {@link InvoiceError} from a non-success envelope. */
-  private envError(env: EzreceiptEnvelope): InvoiceError {
-    return new InvoiceError(env.message || `ezReceipt error ${env.code}`, {
+  private envError(env: EzreceiptEnvelope, fallback = `ezReceipt error ${env.code}`): InvoiceError {
+    return new InvoiceError(env.message || fallback, {
       provider: "ezreceipt",
       code: mapEzreceiptError(env.code),
+      reason: mapEzreceiptReason(env.code),
       rawCode: String(env.code),
       rawMessage: env.message,
       raw: env,
@@ -236,6 +231,8 @@ export class EzreceiptClient {
       throw new InvoiceError("ezReceipt returned a non-JSON response", {
         provider: "ezreceipt",
         code: InvoiceErrorCode.PROVIDER,
+        // A proxy may answer 429 with an HTML page instead of the -40 envelope.
+        reason: res.status === 429 ? InvoiceErrorReason.RATE_LIMITED : undefined,
         rawCode: String(res.status),
         cause,
       });

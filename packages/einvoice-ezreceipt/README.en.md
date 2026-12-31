@@ -73,18 +73,30 @@ const al = await invoices.allowance({
   items: [{ description: "Item", quantity: 1, unitPrice: 100, amount: 100 }],
   amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
 });
+// awID is resolved from the allowance number; pass providerOptions.awID to skip the lookup.
 await invoices.voidAllowance({
   invoiceNumber: inv.invoiceNumber,
   allowanceNumber: al.allowanceNumber,
-  providerOptions: { awID: (al.raw as { awID: number }).awID },
 });
 ```
 
 - **B2B**: pass `buyer.ubn` → mapped to `issueTo` (no carrier needed).
+- **Paper**: with no carrier, 統編 or donation, a printed 證明聯 (carrierType 10) is issued —
+  print it yourself (`printInvoice`). The buyer is recorded as a guest; `buyer.name` is not sent.
+- **Allowance items** are matched to the invoice's lines by description. An item that matches
+  no line, or several, throws `VALIDATION` rather than guessing; pick the lines with
+  `providerOptions.soiIDs` (one per item, from `getAllowanceQuota`).
+- **Partial allowance**: `amount.taxAmount` is split over the lines in proportion to their
+  amounts; set `providerOptions.itemTax` to choose the per-line tax yourself.
 - **Donation**: pass `donation.npoban` → carrierType 5.
 - **Mixed tax**: set per-item `taxType` (taxable 應稅 / zero-rated 零稅率 / tax-free 免稅).
 
 > **Validation**: `issue` intentionally skips the shared schema — ezReceipt accepts a member id via `buyer.email`, which the schema's `.email()` check would reject; `void` / `allowance` / `voidAllowance` / `query` DO use the shared schema and throw `InvoiceError` (code `VALIDATION`) on failure.
+
+> **API output version**: accounts opened after 2024-07-01 default to v1.1 (data model) output,
+> whose fields differ from v1.0. The five unified operations support both and detect which one
+> they get. `raw` and the `listInvoices` rows are passed through as the API sends them (v1.1
+> uses `id` instead of `invID`, and its list rows carry no amounts).
 
 ## Capabilities
 
@@ -166,7 +178,7 @@ The unified interface only covers the 5 operations; the typed provider returned 
 | `token` | | a pre-obtained access token, to skip login |
 | `stID` | | partner store id (`x-deva-stid`) for partner (合作廠商) access |
 | `mode` | | `"TEST"` (default, `tryapi`) or `"PRODUCTION"` (`api`) |
-| `validatePayload` | | validate the issue payload locally (default `true`) |
+| `validatePayload` | | check rules such as the void / revoke reason length locally (default `true`) |
 | `debug` | | optional request-tracing logger (metadata only: method / url / status / duration / error; no bodies), default `undefined` |
 
 Notes: invoice-number-track (字軌) allocation (配號) is **backend-only** — the API

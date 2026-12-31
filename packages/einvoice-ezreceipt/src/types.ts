@@ -90,7 +90,7 @@ export interface ListInvoicesInput {
     | "devNo"
     | "winNo"
     | "accName"
-    | "extID"
+    | "buyerExtID"
     | "storeName"
     | "storeNID"
     | "carrierInfo"

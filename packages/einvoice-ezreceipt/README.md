@@ -71,18 +71,29 @@ const al = await invoices.allowance({
   items: [{ description: "商品", quantity: 1, unitPrice: 100, amount: 100 }],
   amount: { salesAmount: 100, taxAmount: 5, totalAmount: 105 },
 });
+// awID 由折讓單號自動解析；也可用 providerOptions.awID 直接指定以省去查詢。
 await invoices.voidAllowance({
   invoiceNumber: inv.invoiceNumber,
   allowanceNumber: al.allowanceNumber,
-  providerOptions: { awID: (al.raw as { awID: number }).awID },
 });
 ```
 
 - **B2B**：傳入 `buyer.ubn` → 對應到 `issueTo`（不需載具）。
+- **紙本**：不帶載具、統編、捐贈時，開立紙本證明聯（carrierType 10），需自行列印
+  （`printInvoice`）。買受人記為訪客，`buyer.name` 不會送出。
+- **折讓品項**：以品名對應原發票的品項。對不到、或有多個同名品項時丟出 `VALIDATION`，
+  不會猜測；此時用 `providerOptions.soiIDs`（每個項目一個，可由 `getAllowanceQuota` 取得）
+  直接指定。
+- **部分折讓**：各行稅額依 `amount.taxAmount` 按金額比例分攤；要自行指定請用
+  `providerOptions.itemTax`。
 - **捐贈**：傳入 `donation.npoban` → carrierType 5。
 - **混合稅率**：設定逐項 `taxType`（應稅 / 零稅率 / 免稅）。
 
 > **驗證策略**：`issue` 刻意不套用共用 schema —— ezReceipt 允許用 `buyer.email` 帶會員 id（schema 的 `.email()` 會誤擋）；`void` / `allowance` / `voidAllowance` / `query` 則使用共用 schema，失敗丟出 `InvoiceError`（code `VALIDATION`）。
+
+> **API 輸出版本**：2024-07-01 後申請的帳號預設為 v1.1（資料模型）輸出，欄位與 v1.0
+> 不同。統一介面的 5 個操作兩者皆支援，會自動判斷；`raw` 與 `listInvoices` 的資料列則是
+> API 原樣回傳（v1.1 用 `id` 而非 `invID`，且列表不含金額）。
 
 ## 能力
 
@@ -159,7 +170,7 @@ await invoices.voidAllowance({
 | `token` | | 已取得的 access token，可跳過登入 |
 | `stID` | | 合作廠商用的店家代號（`x-deva-stid`） |
 | `mode` | | `"TEST"`（預設，`tryapi`）或 `"PRODUCTION"`（`api`） |
-| `validatePayload` | | 在本地端驗證開立 payload（預設 `true`） |
+| `validatePayload` | | 在本地端檢查作廢 / 註銷原因長度等規則（預設 `true`） |
 | `debug` | | 選用的請求追蹤 logger（metadata：method/url/status/耗時/error，不含請求內容），預設 `undefined` |
 
 補充：字軌「配號」（取得發票號碼區段）**只能在後台操作** —— API 僅能管理既有字軌。
