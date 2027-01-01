@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ECPAY_SANDBOX } from "../config.js";
 import { createEcpayProvider } from "../provider.js";
+import { taipeiDate, trackOptions } from "./stage.js";
 
 /**
  * Live test against the ECPay B2C stage environment. Skipped unless ECPAY_LIVE=1.
@@ -11,8 +12,6 @@ import { createEcpayProvider } from "../provider.js";
  */
 const live = process.env.ECPAY_LIVE === "1";
 const LIVE_OPTS = { retry: 2 } as const;
-const taipeiDate = (d: Date) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
 
 function provider() {
   return createEcpayProvider({
@@ -23,6 +22,8 @@ function provider() {
   });
 }
 
+const track = live ? await trackOptions(provider()) : {};
+
 const carrierIssue = (orderId: string) => ({
   orderId,
   buyer: { email: "test@example.com" },
@@ -31,9 +32,7 @@ const carrierIssue = (orderId: string) => ({
   taxType: "TAXABLE" as const,
   priceMode: "TAX_INCLUSIVE" as const,
   carrier: { type: "MEMBER" as const },
-  // Public sandbox 字軌 are all bound to a ProductServiceID; without it every issue
-  // returns 5070350 (查無可使用字軌或發票號碼). See issue #3.
-  providerOptions: { productServiceId: "A00001" },
+  providerOptions: track,
 });
 
 describe.skipIf(!live)("ECPay live (stage) — issue → query → void", LIVE_OPTS, () => {
@@ -167,7 +166,7 @@ describe.skipIf(!live)("ECPay live (stage) — Issue field-rule audit", LIVE_OPT
     taxType: "TAXABLE" as const,
     priceMode: "TAX_INCLUSIVE" as const,
     carrier: { type: "MEMBER" as const },
-    providerOptions: { productServiceId: "A00001" },
+    providerOptions: track,
     ...o,
   });
 
@@ -177,7 +176,7 @@ describe.skipIf(!live)("ECPay live (stage) — Issue field-rule audit", LIVE_OPT
     const res = await p.issue(
       base({
         taxType: "ZERO_RATED",
-        providerOptions: { clearanceMark: "2", productServiceId: "A00001" },
+        providerOptions: { clearanceMark: "2", ...track },
       }),
     );
     expect(res.invoiceNumber).toMatch(/^[A-Z]{2}\d{8}$/);
@@ -206,7 +205,7 @@ describe.skipIf(!live)("ECPay live (stage) — Issue field-rule audit", LIVE_OPT
         items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
         amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
         priceMode: "TAX_EXCLUSIVE",
-        providerOptions: { productServiceId: "A00001", taxAmount: 17 },
+        providerOptions: { ...track, taxAmount: 17 },
       }),
     );
     const q = await p.query({
@@ -226,7 +225,7 @@ describe.skipIf(!live)("ECPay live (stage) — Issue field-rule audit", LIVE_OPT
           items: [{ description: "未稅商品", quantity: 1, unitPrice: 333, amount: 333 }],
           amount: { salesAmount: 333, taxAmount: 17, totalAmount: 350 },
           priceMode: "TAX_EXCLUSIVE",
-          providerOptions: { productServiceId: "A00001", taxAmount: 19 },
+          providerOptions: { ...track, taxAmount: 19 },
         }),
       )
       .catch((e) => e);
@@ -288,7 +287,7 @@ describe.skipIf(!live)("ECPay live (stage) — 發票列印", LIVE_OPTS, () => {
       amount: { salesAmount: 100, taxAmount: 0, totalAmount: 100 },
       taxType: "TAXABLE",
       priceMode: "TAX_INCLUSIVE",
-      providerOptions: { productServiceId: "A00001" },
+      providerOptions: track,
     });
     const date = taipeiDate(paper.invoiceDate);
     const u = await p.getPrintUrl({
@@ -381,13 +380,15 @@ describe.skipIf(!live)("ECPay live (stage) — 載具驗證", LIVE_OPTS, () => {
 
 describe.skipIf(!live)("ECPay live (stage) — 查詢財政部配號", LIVE_OPTS, () => {
   const p = provider();
-  const thisYear = String(new Date().getFullYear() - 1911); // 民國年
-  const thisYearDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(
-    new Date(),
-  );
+  const thisYearDate = taipeiDate(new Date());
+  const thisYear = String(Number(thisYearDate.slice(0, 4)) - 1911); // 民國年
 
-  it("lists the allocated 字軌 ranges for the current 民國年", async () => {
-    const ranges = await p.getGovInvoiceWordSetting(thisYear);
+  it("lists the allocated 字軌 ranges for a 民國年", async () => {
+    // Stage may have no allocation yet for a year that just started (seen 2027-01-01).
+    const ranges = await p.getGovInvoiceWordSetting(thisYear).catch((e) => {
+      if (e.code !== "NOT_FOUND") throw e;
+      return p.getGovInvoiceWordSetting(String(Number(thisYear) - 1));
+    });
     expect(ranges.length).toBeGreaterThan(0);
     const r = ranges[0]!;
     expect(r.header).toMatch(/^[A-Z]{2}$/);

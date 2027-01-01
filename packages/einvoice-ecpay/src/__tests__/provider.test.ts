@@ -371,7 +371,8 @@ describe("query (GetIssue)", () => {
   it.each([
     ["0", undefined, "PENDING"],
     ["1", "C", "UPLOADED"],
-    ["1", undefined, "UPLOADED"],
+    ["1", undefined, undefined],
+    ["1", "", undefined],
     ["1", "P", "UPLOADING"],
     ["1", "G", "UPLOADING"],
     ["1", "E", "FAILED"],

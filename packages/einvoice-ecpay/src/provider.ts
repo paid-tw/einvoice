@@ -964,7 +964,9 @@ function deriveStatus(result: Record<string, unknown>): InvoiceStatus {
  * `IIS_Turnkey_Status`):
  * - `IIS_Upload_Status === "0"` → `PENDING` (未上傳)
  * - `IIS_Upload_Status === "1"` → inspect `IIS_Turnkey_Status`:
- *   - `"E"` → `FAILED`, `"P"` / `"G"` → `UPLOADING`, `"C"` or omitted → `UPLOADED`.
+ *   - `"C"` → `UPLOADED`, `"E"` → `FAILED`, `"P"` / `"G"` → `UPLOADING`.
+ *   - Anything else, including empty, is undocumented → `undefined`; only `"C"`
+ *     confirms the upload (issue #41).
  */
 function deriveUploadStatus(result: Record<string, unknown>): InvoiceUploadStatus | undefined {
   const upload = result.IIS_Upload_Status == null ? "" : String(result.IIS_Upload_Status).trim();
@@ -972,7 +974,8 @@ function deriveUploadStatus(result: Record<string, unknown>): InvoiceUploadStatu
   if (upload !== "1") return undefined;
   const turnkey =
     result.IIS_Turnkey_Status == null ? "" : String(result.IIS_Turnkey_Status).trim().toUpperCase();
+  if (turnkey === "C") return InvoiceUploadStatus.UPLOADED;
   if (turnkey === "E") return InvoiceUploadStatus.FAILED;
   if (turnkey === "P" || turnkey === "G") return InvoiceUploadStatus.UPLOADING;
-  return InvoiceUploadStatus.UPLOADED;
+  return undefined;
 }
