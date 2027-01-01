@@ -93,6 +93,11 @@ await invoices.query({ invoiceNumber: "CC00000014", providerOptions: { randomCod
 await invoices.query({ orderId: "ORDER_1", providerOptions: { totalAmount: 105, currency: "TWD" } });
 ```
 
+For an invoice that has not been issued yet (held or scheduled), `query()` returns an
+empty `invoiceNumber` and no `uploadStatus`. The unified model has no pending status, so
+`status` is still `ISSUED` and `invoiceDate` is the time of the query. Check for an empty
+`invoiceNumber` to tell whether it has been issued.
+
 ## Capabilities
 
 `ISSUE` · `VOID` · `ALLOWANCE` · `VOID_ALLOWANCE` · `QUERY` · `QUERY_BY_ORDER_ID`

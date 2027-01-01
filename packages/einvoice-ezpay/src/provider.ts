@@ -22,6 +22,7 @@ import {
   allowanceInputSchema,
   issueInvoiceInputSchema,
   parseInput,
+  parseTaipeiDate,
   queryInvoiceInputSchema,
   taxTypeToCode,
   voidAllowanceInputSchema,
@@ -292,7 +293,7 @@ export class EzpayProvider implements InvoiceProvider {
     this.verifyIssueCheckCode(result);
     return {
       invoiceNumber: String(result.InvoiceNumber ?? ""),
-      invoiceDate: parseEzpayDate(result.CreateTime),
+      invoiceDate: parseTaipeiDate(result.CreateTime),
       randomCode: String(result.RandomNum ?? ""),
       orderId: parsed.orderId,
       // The TotalAmt ezPay echoes is covered by the CheckCode verified above —
@@ -341,7 +342,7 @@ export class EzpayProvider implements InvoiceProvider {
     this.verifyIssueCheckCode(result);
     return {
       invoiceNumber: String(result.InvoiceNumber ?? ""),
-      invoiceDate: parseEzpayDate(result.CreateTime),
+      invoiceDate: parseTaipeiDate(result.CreateTime),
       randomCode: String(result.RandomNum ?? ""),
       orderId: String(result.MerchantOrderNo ?? opts.orderId),
       totalAmount: parseResponseAmount(result.TotalAmt, opts.totalAmount),
@@ -493,7 +494,7 @@ export class EzpayProvider implements InvoiceProvider {
 
     return {
       invoiceNumber: String(result.InvoiceNumber ?? parsed.invoiceNumber ?? ""),
-      invoiceDate: parseEzpayDate(result.CreateTime),
+      invoiceDate: parseTaipeiDate(result.CreateTime),
       randomCode: String(result.RandomNum ?? ""),
       orderId: result.MerchantOrderNo ? String(result.MerchantOrderNo) : parsed.orderId,
       status: deriveStatus(result),
@@ -610,14 +611,6 @@ function allocateItemTax(
   return perLine;
 }
 
-/** ezPay `CreateTime` ("YYYY-MM-DD HH:mm:ss", Asia/Taipei) → Date. */
-function parseEzpayDate(value: unknown): Date {
-  const s = String(value ?? "");
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s);
-  if (!m) return new Date();
-  return new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+08:00`);
-}
-
 /**
  * ezPay `invoice_search` → unified status. `InvoiceStatus` is `"1"` for an issued
  * invoice and `"2"` once it is voided, on both lookup types; an allowance leaves
@@ -635,15 +628,22 @@ const EZPAY_UPLOAD_STATUS: Record<string, InvoiceUploadStatus> = {
   "1": InvoiceUploadStatus.UPLOADED,
   "2": InvoiceUploadStatus.UPLOADING,
   "3": InvoiceUploadStatus.FAILED,
+  "4": InvoiceUploadStatus.TIMED_OUT,
 };
 
 /**
  * ezPay `invoice_search` → normalized upload status (`UploadStatus`:
- * `0` 未上傳 / `1` 已上傳 / `2` 上傳中 / `3` 上傳失敗).
+ * `0` 未上傳 / `1` 已上傳 / `2` 上傳中 / `3` 上傳失敗 / `4` 上傳逾時).
+ *
+ * `undefined` while `InvoiceStatus` is `0` (待開立) or `3` (預約開立): ezPay
+ * answers `UploadStatus: "1"` for these although nothing has been issued
+ * (verified live on the test host 2027-01-01, issue #41).
  */
 export function deriveEzpayUploadStatus(
   result: Record<string, unknown>,
 ): InvoiceUploadStatus | undefined {
+  const invoiceStatus = String(result.InvoiceStatus ?? "").trim();
+  if (invoiceStatus === "0" || invoiceStatus === "3") return undefined;
   return EZPAY_UPLOAD_STATUS[String(result.UploadStatus ?? "").trim()];
 }
 

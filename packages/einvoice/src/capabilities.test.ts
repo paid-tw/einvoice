@@ -69,6 +69,7 @@ describe("capabilities", () => {
       UPLOADING: "UPLOADING",
       UPLOADED: "UPLOADED",
       FAILED: "FAILED",
+      TIMED_OUT: "TIMED_OUT",
     });
   });
 });

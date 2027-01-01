@@ -1107,6 +1107,7 @@ describe("allowance / voidAllowance / query", () => {
     ["1", "UPLOADED"],
     ["2", "UPLOADING"],
     ["3", "FAILED"],
+    ["4", "TIMED_OUT"],
     ["9", undefined],
     [undefined, undefined],
   ])("query maps UploadStatus %j → uploadStatus %j", async (wire, expected) => {

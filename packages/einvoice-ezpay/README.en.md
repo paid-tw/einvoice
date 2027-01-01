@@ -112,6 +112,11 @@ A held (`Status=3`) scheduled invoice can also be issued early with
 `triggerIssue`. A confirmed allowance uploads the next day and can no longer be
 cancelled — void an uploaded one with `voidAllowance` instead.
 
+For an invoice that has not been issued yet (held or scheduled), `query()` returns an
+empty `invoiceNumber` and no `uploadStatus`. The unified model has no pending status, so
+`status` is still `ISSUED` and `invoiceDate` is the time of the query. Check for an empty
+`invoiceNumber` to tell whether it has been issued.
+
 ## Carrier validation (mobile barcode 手機條碼 / charity code 愛心碼)
 
 Check whether a mobile-barcode carrier or a donation code is registered at the

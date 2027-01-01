@@ -50,6 +50,7 @@ describe("Taipei date helpers", () => {
 
   it("parseTaipeiDate falls back to a Date for unparseable input", () => {
     expect(parseTaipeiDate("nope")).toBeInstanceOf(Date);
+    expect(parseTaipeiDate("0000-00-00 00:00:00").getTime()).not.toBeNaN();
   });
 
   it("taipeiDateTime formats a Date in Asia/Taipei", () => {
