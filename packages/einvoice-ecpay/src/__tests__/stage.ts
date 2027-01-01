@@ -19,6 +19,7 @@ export async function trackOptions(p: EcpayProvider): Promise<{ productServiceId
       invoiceYear: String(year - 1911),
       term: Math.ceil(month / 2),
       useStatus: "IN_USE",
+      invType: "07", // 一般稅額, the only kind these suites issue
     })
     .catch(() => []);
   const track = tracks.find((t) => Number(t.currentNumber) < Number(t.end));
