@@ -43,13 +43,15 @@ export function composeTaxExclusive(salesAmount: number, rate = 0.05) {
 /**
  * Parse a Taiwan datetime string (`YYYY-MM-DD HH:mm:ss`, interpreted as
  * Asia/Taipei, UTC+8) into a Date. Returns the current time for unparseable
- * input. Shared by the providers, which all receive dates in this shape.
+ * input, including the zero date `0000-00-00 00:00:00`. Shared by the providers,
+ * which all receive dates in this shape.
  */
 export function parseTaipeiDate(value: unknown): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(value ?? "").trim());
   if (!m) return new Date();
   const [, y, mo, d, hh, mi, ss] = m;
-  return new Date(`${y}-${mo}-${d}T${hh}:${mi}:${ss}+08:00`);
+  const date = new Date(`${y}-${mo}-${d}T${hh}:${mi}:${ss}+08:00`);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
 }
 
 /**

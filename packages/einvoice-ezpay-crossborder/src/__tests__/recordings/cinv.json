@@ -1,0 +1,65 @@
+{
+  "queryHeld": {
+    "recordedAt": "2027-01-01T06:46:29.290Z",
+    "endpoint": "/Api/crossBorderInvoiceSearch",
+    "status": "SUCCESS",
+    "message": "查詢成功",
+    "result": {
+      "MerchantID": "TEST1234567890",
+      "InvoiceTransNo": "27010114462819460",
+      "MerchantOrderNo": "RC1798785988541H",
+      "InvoiceNumber": "",
+      "RandomNum": "7564",
+      "BuyerName": "測試",
+      "BuyerAddress": "",
+      "BuyerEmail": "test@example.com",
+      "InvoiceType": "",
+      "Amt": "100",
+      "TaxAmt": "5",
+      "TotalAmt": "105",
+      "CreateTime": "0000-00-00 00:00:00",
+      "ItemDetail": "[{\"ItemName\":\"\\u6574\\u5408\\u6e2c\\u8a66\\u5546\\u54c1\",\"ItemCount\":\"1\",\"ItemWord\":\"\\u5f0f\",\"ItemPrice\":\"105\",\"ItemAmount\":\"105\",\"ItemTaxType\":\"1\",\"ItemNum\":\"1\",\"ItemRemark\":\"\",\"RelateNumber\":\"\"}]",
+      "InvoiceStatus": "0",
+      "UploadStatus": "1",
+      "OriginalCurrencyAmount": "105.0000000",
+      "ExchangeRate": "1.0000000",
+      "Currency": "TWD",
+      "CheckCode": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "issueNoTrack": {
+    "recordedAt": "2027-01-01T06:46:30.184Z",
+    "endpoint": "/Api/crossBorderInvoiceIssue",
+    "status": "LIB10001",
+    "message": "已無任何本期(1)字軌資料可使用，請確認。",
+    "result": []
+  },
+  "queryScheduled": {
+    "recordedAt": "2027-01-01T06:46:29.897Z",
+    "endpoint": "/Api/crossBorderInvoiceSearch",
+    "status": "SUCCESS",
+    "message": "查詢成功",
+    "result": {
+      "MerchantID": "TEST1234567890",
+      "InvoiceTransNo": "27010114462904817",
+      "MerchantOrderNo": "RC1798785989308S",
+      "InvoiceNumber": "",
+      "RandomNum": "8347",
+      "BuyerName": "測試",
+      "BuyerAddress": "",
+      "BuyerEmail": "test@example.com",
+      "InvoiceType": "",
+      "Amt": "100",
+      "TaxAmt": "5",
+      "TotalAmt": "105",
+      "CreateTime": "0000-00-00 00:00:00",
+      "ItemDetail": "[{\"ItemName\":\"\\u6574\\u5408\\u6e2c\\u8a66\\u5546\\u54c1\",\"ItemCount\":\"1\",\"ItemWord\":\"\\u5f0f\",\"ItemPrice\":\"105\",\"ItemAmount\":\"105\",\"ItemTaxType\":\"1\",\"ItemNum\":\"1\",\"ItemRemark\":\"\",\"RelateNumber\":\"\"}]",
+      "InvoiceStatus": "3",
+      "UploadStatus": "1",
+      "OriginalCurrencyAmount": "105.0000000",
+      "ExchangeRate": "1.0000000",
+      "Currency": "TWD",
+      "CheckCode": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}

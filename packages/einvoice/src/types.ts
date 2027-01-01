@@ -82,6 +82,8 @@ export const InvoiceUploadStatus = {
   UPLOADED: "UPLOADED",
   /** 上傳失敗 */
   FAILED: "FAILED",
+  /** 上傳逾時: no confirmed outcome, unlike `FAILED`. */
+  TIMED_OUT: "TIMED_OUT",
 } as const;
 export type InvoiceUploadStatus = (typeof InvoiceUploadStatus)[keyof typeof InvoiceUploadStatus];
 
@@ -194,6 +196,10 @@ export interface IssueInvoiceResult {
   randomCode: string;
   /** Echoed `orderId`. */
   orderId: string;
+  /**
+   * The amount the provider reports, or the requested amount when its response
+   * carries none. To check what was actually issued, read `raw` or call `query`.
+   */
   totalAmount: number;
   status: InvoiceStatus;
   /** Raw provider response, for debugging / audit. */
@@ -273,7 +279,10 @@ export interface QueryInvoiceResult {
   randomCode: string;
   orderId?: string;
   status: InvoiceStatus;
-  /** MOF upload status when reported by the provider (`PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`). */
+  /**
+   * MOF upload status, when the provider reports one. Omitted when its value is
+   * missing or undocumented, or when the invoice has not been issued yet.
+   */
   uploadStatus?: InvoiceUploadStatus;
   amount: AmountSummary;
   buyer: Buyer;

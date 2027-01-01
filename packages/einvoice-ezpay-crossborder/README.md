@@ -90,6 +90,10 @@ await invoices.query({ invoiceNumber: "CC00000014", providerOptions: { randomCod
 await invoices.query({ orderId: "ORDER_1", providerOptions: { totalAmount: 105, currency: "TWD" } });
 ```
 
+尚未開立的發票（待觸發或預約中）用 `query()` 查詢時，`invoiceNumber` 為空字串、不含 `uploadStatus`。
+統一模型沒有「待開立」狀態，所以 `status` 仍是 `ISSUED`，`invoiceDate` 則是查詢當下的時間；
+請用 `invoiceNumber` 是否為空來判斷是否已開立。
+
 ## 能力
 
 `ISSUE` · `VOID` · `ALLOWANCE` · `VOID_ALLOWANCE` · `QUERY` · `QUERY_BY_ORDER_ID`

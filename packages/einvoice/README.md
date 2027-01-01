@@ -22,7 +22,7 @@ pnpm add @paid-tw/einvoice
 
 - **型別** — `IssueInvoiceInput`、`AllowanceInput`、`Buyer`、`Carrier`、
   `TaxType`、`PriceMode`、`InvoiceCategory`、`InvoiceUploadStatus`、`AmountSummary`，… 以及它們的結果型別。
-  其中 `QueryInvoiceResult.uploadStatus`（`PENDING` | `UPLOADING` | `UPLOADED` | `FAILED`）為選用欄位，由回傳上傳狀態的轉接器（ECPay、ezPay、ezPay 境外電商）填入。
+  其中 `QueryInvoiceResult.uploadStatus`（`PENDING` | `UPLOADING` | `UPLOADED` | `FAILED` | `TIMED_OUT`）為選用欄位，由回傳上傳狀態的轉接器（ECPay、ezPay、ezPay 境外電商）填入。
 - **`InvoiceProvider`** — 介面契約：`issue`、`void`、`allowance`、
   `voidAllowance`、`query`。
 - **`InvoiceError` / `InvoiceErrorCode` / `InvoiceErrorReason`** — 正規化的錯誤模型。

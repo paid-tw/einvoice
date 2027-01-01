@@ -103,6 +103,10 @@ await invoices.triggerAllowance({
 保留中（`Status=3`）的預約發票也可以用 `triggerIssue` 提前開立。已確認的折讓會在隔天上傳，
 之後就無法再取消，若要作廢已上傳的折讓，請改用 `voidAllowance`。
 
+尚未開立的發票（待觸發或預約中）用 `query()` 查詢時，`invoiceNumber` 為空字串、不含 `uploadStatus`。
+統一模型沒有「待開立」狀態，所以 `status` 仍是 `ISSUED`，`invoiceDate` 則是查詢當下的時間；
+請用 `invoiceNumber` 是否為空來判斷是否已開立。
+
 ## 載具驗證（手機條碼 / 愛心碼）
 
 在開立前先檢查手機條碼載具或捐贈碼是否已於財政部登錄，
