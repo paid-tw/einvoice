@@ -1,5 +1,17 @@
 # @paid-tw/einvoice
 
+## 0.8.0
+
+### Minor Changes
+
+- 0f2568d: Add `InvoiceUploadStatus.TIMED_OUT` and report ezPay's `UploadStatus: "4"` (上傳逾時) as it, instead of leaving `uploadStatus` out. An exhaustive `switch` over `InvoiceUploadStatus` needs the new case.
+
+  `query` on an ezPay invoice that has not been issued yet (held or scheduled) no longer reports `uploadStatus: "UPLOADED"` or an invalid `invoiceDate`. `uploadStatus` is omitted and `invoiceDate` is the time of the query; `invoiceNumber` is empty until the invoice is issued. `parseTaipeiDate` likewise returns the current time for `0000-00-00 00:00:00`.
+
+### Patch Changes
+
+- 2892c8f: Require `zod` 4.6.6 or later, which fixes memory exhaustion when validating a very large array of invalid items ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+
 ## 0.7.0
 
 ### Minor Changes

@@ -1,5 +1,14 @@
 # @paid-tw/einvoice-ezreceipt
 
+## 0.3.1
+
+### Patch Changes
+
+- 2892c8f: Require `zod` 4.6.6 or later, which fixes memory exhaustion when validating a very large array of invalid items ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+- Updated dependencies [0f2568d]
+- Updated dependencies [2892c8f]
+  - @paid-tw/einvoice@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes

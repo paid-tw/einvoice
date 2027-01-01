@@ -1,5 +1,15 @@
 # @paid-tw/einvoice-ecpay
 
+## 0.6.1
+
+### Patch Changes
+
+- 5af68b8: `query` reports `uploadStatus: "UPLOADED"` only when `IIS_Turnkey_Status` is `C`. An empty or undocumented value with `IIS_Upload_Status: "1"` now leaves `uploadStatus` out instead of counting as a confirmed upload.
+- 2892c8f: Require `zod` 4.6.6 or later, which fixes memory exhaustion when validating a very large array of invalid items ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+- Updated dependencies [0f2568d]
+- Updated dependencies [2892c8f]
+  - @paid-tw/einvoice@0.8.0
+
 ## 0.6.0
 
 ### Minor Changes
