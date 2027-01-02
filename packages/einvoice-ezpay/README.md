@@ -52,7 +52,7 @@ const result = await invoices.issue({ /* IssueInvoiceInput */ });
 | `mode` | | `"TEST"`（預設，cinv）或 `"PRODUCTION"`（inv） |
 | `respondType` | | `"JSON"`（預設）或 `"String"` |
 | `validatePayload` | | 在本地端驗證開立的資料內容（預設 `true`） |
-| `verifyCheckCode` | | 驗證開立系列回應的 `CheckCode`（進階選項） |
+| `verifyCheckCode` | | 驗證開立系列、字軌與 `provider.search` 回應的 `CheckCode`（進階選項） |
 | `debug` | | 選用的請求追蹤 logger（metadata：method/url/status/耗時/error，不含請求內容）。預設 `undefined` |
 
 輸入會先經共用 schema 驗證，失敗丟出 `InvoiceError`（code `VALIDATION`）。ezPay 僅支援 TWD —— 非 TWD 的 `currency` 在送出前即被拒（`UNSUPPORTED`）。
@@ -213,6 +213,11 @@ const voidedAl = await invoices.search.voidedAllowance({
   allowanceNumber: "A261216025319565",
 });
 ```
+
+- `search.allowance` 只找得到已確認且有效的折讓；待確認（`status: "0"`）、已取消或已作廢者一律回
+  `NOT_FOUND`。
+- 以發票號碼查詢時可傳 `page`／`pageSize`（預設第 1 頁、每頁 50 筆）；超出最後一頁時 `allowances` 為空陣列。
+- 三支查詢的回應都會驗證 `CheckCode`，不符或缺漏時拋出 `CHECKCODE_MISMATCH`；`verifyCheckCode: false` 可關閉。
 
 ## 瀏覽器表單 POST（僅建立而不送出）
 

@@ -1,6 +1,7 @@
-import type { AmountSummary } from "@paid-tw/einvoice";
+import { type AmountSummary, InvoiceError, InvoiceErrorCode } from "@paid-tw/einvoice";
 import { type EzpayResponse, ezpayRequest, ezpayTimestamp } from "./client.js";
 import type { EzpayConfig } from "./config.js";
+import { makeSearchCheckCode } from "./crypto.js";
 import { ENDPOINTS } from "./endpoints.js";
 import {
   assertValidAllowanceInvalidSearchPayload,
@@ -30,7 +31,11 @@ export interface EzpayVoidedInvoice {
   raw: EzpayResponse;
 }
 
-/** Input for `provider.search.allowance` (`allowance_search`, active allowances only). */
+/**
+ * Input for `provider.search.allowance` (`allowance_search`). Only confirmed,
+ * active allowances are found: one that is still held (`Status=0`), cancelled or
+ * voided rejects with `NOT_FOUND`.
+ */
 export type SearchAllowanceInput = (
   | {
       /** Look up by allowance number (`SearchType=0`). */
@@ -48,6 +53,11 @@ export type SearchAllowanceInput = (
       dateType?: "INVOICE" | "ALLOWANCE";
     }
 ) & {
+  /**
+   * `Page`/`PageSize` are missing from the manual's request table but honoured by
+   * `SearchType` 1/2 (verified live 2027-01-02). A page past the end resolves with
+   * no `allowances`. Defaults: page 1, 50 rows.
+   */
   page?: number;
   pageSize?: number;
   providerOptions?: Record<string, string | number | undefined>;
@@ -121,6 +131,7 @@ export async function searchVoidedInvoice(
   if (config.validatePayload !== false) assertValidInvalidSearchPayload(postData);
 
   const { result, raw } = await ezpayRequest(config, ENDPOINTS.invalidSearch.path, postData);
+  verifySearchCheckCode(config, postData, result, result.InvoiceNumber);
   return {
     invoiceNumber: stringOrUndef(result.InvoiceNumber) ?? input.invoiceNumber,
     orderId: stringOrUndef(result.MerchantOrderNo),
@@ -163,6 +174,7 @@ export async function searchAllowances(
   const rows = Array.isArray(result.AllowanceList)
     ? (result.AllowanceList as Array<Record<string, unknown>>)
     : [];
+  verifySearchCheckCode(config, postData, result, rows[0]?.InvoiceNumber);
 
   return {
     page: Number(result.Page ?? postData.Page ?? 1),
@@ -192,6 +204,7 @@ export async function searchVoidedAllowance(
     ENDPOINTS.allowanceInvalidSearch.path,
     postData,
   );
+  verifySearchCheckCode(config, postData, result, result.InvoiceNumber);
   return {
     allowanceNumber: stringOrUndef(result.AllowanceNo) ?? input.allowanceNumber,
     invoiceNumber: stringOrUndef(result.InvoiceNumber) ?? input.invoiceNumber,
@@ -207,6 +220,38 @@ export async function searchVoidedAllowance(
 }
 
 // --- helpers ---------------------------------------------------------------
+
+/**
+ * Verify a lookup's CheckCode unless disabled. Every live response carries one
+ * (verified on all three endpoints 2027-01-02), so a missing one is a mismatch.
+ * `invoiceNumber` is the response's (the first row's for a list); an empty page
+ * is signed with the requested one.
+ */
+function verifySearchCheckCode(
+  config: EzpayConfig,
+  postData: Record<string, string | number | undefined>,
+  result: Record<string, unknown>,
+  invoiceNumber: unknown,
+): void {
+  if (config.verifyCheckCode === false) return;
+  const expected = makeSearchCheckCode(
+    {
+      MerchantID: config.merchantId,
+      InvoiceNumber: stringOrUndef(invoiceNumber) ?? String(postData.InvoiceNumber ?? ""),
+      TimeStamp: postData.TimeStamp ?? "",
+    },
+    config.hashKey,
+    config.hashIV,
+  );
+  if (expected !== String(result.CheckCode ?? "").toUpperCase()) {
+    throw new InvoiceError("ezPay search response CheckCode mismatch — possible tampering", {
+      provider: "ezpay",
+      code: InvoiceErrorCode.PROVIDER,
+      rawCode: "CHECKCODE_MISMATCH",
+      raw: result,
+    });
+  }
+}
 
 function toAllowanceDetail(entry: Record<string, unknown>): EzpayAllowanceDetail {
   const rawItems = Array.isArray(entry.Items)

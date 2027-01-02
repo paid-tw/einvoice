@@ -89,6 +89,26 @@ export function makeCheckCode(
 }
 
 /**
+ * The CheckCode of the three lookup endpoints (`allowance_search`,
+ * `invoice_invalid_search`, `allowance_invalid_search`; 折讓與作廢查詢手冊 1.0.1):
+ * same wrapping as {@link makeCheckCode}, over 3 fields. `TimeStamp` is the one
+ * sent in the request — the response does not echo it.
+ */
+export function makeSearchCheckCode(
+  fields: { MerchantID: string; InvoiceNumber: string; TimeStamp: string | number },
+  hashKey: string,
+  hashIV: string,
+): string {
+  const qs = buildQuery({
+    InvoiceNumber: fields.InvoiceNumber,
+    MerchantID: fields.MerchantID,
+    TimeStamp: fields.TimeStamp,
+  });
+  const raw = `HashIV=${hashIV}&${qs}&HashKey=${hashKey}`;
+  return createHash("sha256").update(raw).digest("hex").toUpperCase();
+}
+
+/**
  * The 字軌管理 response CheckCode (EZP_Track 附件二): SHA256 over the 5 fields
  * sorted A–Z, wrapped by `HashIv=…&` (front — note the lowercase `v`, unlike
  * {@link makeCheckCode}) and `&HashKey=…` (back), uppercased. `AphabeticLetter`

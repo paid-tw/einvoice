@@ -5,6 +5,7 @@ import {
   BASE,
   MERCHANT,
   ezError,
+  ezSearchSuccess,
   ezSuccess,
   parsePostData,
   server,
@@ -24,7 +25,8 @@ describe("provider.search.voidedInvoice (invoice_invalid_search)", () => {
       http.post(url(EZPAY_ENDPOINTS.invalidSearch.path), async ({ request }) => {
         p = parsePostData(await request.text()).params;
         return HttpResponse.json(
-          ezSuccess(
+          ezSearchSuccess(
+            p,
             {
               MerchantID: MERCHANT,
               InvoiceNumber: "FF00001171",
@@ -72,7 +74,7 @@ describe("provider.search.voidedInvoice (invoice_invalid_search)", () => {
       http.post(url(EZPAY_ENDPOINTS.invalidSearch.path), async ({ request }) => {
         p = parsePostData(await request.text()).params;
         return HttpResponse.json(
-          ezSuccess({
+          ezSearchSuccess(p, {
             BuyerUBN: "53538851",
             InvalidDate: "not-a-date",
           }),
@@ -158,7 +160,7 @@ describe("provider.search.allowance (allowance_search)", () => {
       http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), async ({ request }) => {
         p = parsePostData(await request.text()).params;
         return HttpResponse.json(
-          ezSuccess({
+          ezSearchSuccess(p, {
             MerchantID: MERCHANT,
             Page: 1,
             PageSize: 50,
@@ -207,8 +209,9 @@ describe("provider.search.allowance (allowance_search)", () => {
     const captured: Array<Record<string, string>> = [];
     server.use(
       http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), async ({ request }) => {
-        captured.push(parsePostData(await request.text()).params);
-        return HttpResponse.json(ezSuccess({}));
+        const { params } = parsePostData(await request.text());
+        captured.push(params);
+        return HttpResponse.json(ezSearchSuccess(params, {}));
       }),
     );
 
@@ -252,8 +255,12 @@ describe("provider.search.allowance (allowance_search)", () => {
 
   it("handles sparse AllowanceList entries and validates SearchType 0/1/2 + Page/PageSize locally", async () => {
     server.use(
-      http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), () =>
-        HttpResponse.json(ezSuccess({ AllowanceList: [{ Items: [{}] }] })),
+      http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), async ({ request }) =>
+        HttpResponse.json(
+          ezSearchSuccess(parsePostData(await request.text()).params, {
+            AllowanceList: [{ Items: [{}] }],
+          }),
+        ),
       ),
     );
     const sparse = await testProvider().search.allowance({ allowanceNumber: "A1" });
@@ -270,6 +277,9 @@ describe("provider.search.allowance (allowance_search)", () => {
 
     const p = testProvider();
     await expect(p.search.allowance({ allowanceNumber: "" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(p.search.allowance({ allowanceNumber: "A".repeat(21) })).rejects.toMatchObject({
       code: "VALIDATION",
     });
     await expect(
@@ -314,7 +324,8 @@ describe("provider.search.voidedAllowance (allowance_invalid_search)", () => {
       http.post(url(EZPAY_ENDPOINTS.allowanceInvalidSearch.path), async ({ request }) => {
         p = parsePostData(await request.text()).params;
         return HttpResponse.json(
-          ezSuccess(
+          ezSearchSuccess(
+            p,
             {
               MerchantID: MERCHANT,
               AllowanceNo: "A261216025319565",
@@ -359,8 +370,10 @@ describe("provider.search.voidedAllowance (allowance_invalid_search)", () => {
 
   it("handles B2C placeholder BuyerUBN, omitted fields, validation, and INV20006 → NOT_FOUND", async () => {
     server.use(
-      http.post(url(EZPAY_ENDPOINTS.allowanceInvalidSearch.path), () =>
-        HttpResponse.json(ezSuccess({ BuyerUBN: "0000000000" })),
+      http.post(url(EZPAY_ENDPOINTS.allowanceInvalidSearch.path), async ({ request }) =>
+        HttpResponse.json(
+          ezSearchSuccess(parsePostData(await request.text()).params, { BuyerUBN: "0000000000" }),
+        ),
       ),
     );
     const empty = await testProvider().search.voidedAllowance({
@@ -393,5 +406,85 @@ describe("provider.search.voidedAllowance (allowance_invalid_search)", () => {
         allowanceNumber: "",
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND", rawCode: "INV20006" });
+  });
+});
+
+describe("provider.search CheckCode verification", () => {
+  const ALLOWANCE_NO = "A270102065220525";
+  const lookups = {
+    voidedInvoice: {
+      path: EZPAY_ENDPOINTS.invalidSearch.path,
+      result: { InvoiceNumber: "TT10000007" },
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.voidedInvoice({ invoiceNumber: "TT10000007", invoiceDate: "2027-01-02" }),
+    },
+    allowance: {
+      path: EZPAY_ENDPOINTS.allowanceSearch.path,
+      result: { AllowanceList: [{ AllowanceNo: ALLOWANCE_NO, InvoiceNumber: "TT10000007" }] },
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.allowance({ allowanceNumber: ALLOWANCE_NO }),
+    },
+    voidedAllowance: {
+      path: EZPAY_ENDPOINTS.allowanceInvalidSearch.path,
+      result: { InvoiceNumber: "TT10000007", AllowanceNo: ALLOWANCE_NO },
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.voidedAllowance({ invoiceNumber: "TT10000007", allowanceNumber: ALLOWANCE_NO }),
+    },
+  };
+  const cases = Object.entries(lookups).flatMap(([name, lookup]) =>
+    [undefined, "DEADBEEF"].map((checkCode) => ({ name, checkCode, ...lookup })),
+  );
+
+  it.each(cases)(
+    "$name rejects CheckCode $checkCode unless verifyCheckCode is false",
+    async ({ path, result, run, checkCode }) => {
+      server.use(
+        http.post(url(path), () =>
+          HttpResponse.json(ezSuccess({ ...result, CheckCode: checkCode })),
+        ),
+      );
+      await expect(run(testProvider())).rejects.toMatchObject({
+        code: "PROVIDER",
+        rawCode: "CHECKCODE_MISMATCH",
+      });
+      await expect(run(testProvider({ verifyCheckCode: false }))).resolves.toBeDefined();
+    },
+  );
+
+  it("rejects a response signed for another request (TimeStamp) or another store", async () => {
+    const { path, result, run } = lookups.allowance;
+    server.use(
+      http.post(url(path), async ({ request }) => {
+        const { params } = parsePostData(await request.text());
+        return HttpResponse.json(ezSearchSuccess({ ...params, TimeStamp: "1" }, result));
+      }),
+    );
+    await expect(run(testProvider())).rejects.toMatchObject({ rawCode: "CHECKCODE_MISMATCH" });
+
+    server.use(
+      http.post(url(path), async ({ request }) =>
+        HttpResponse.json(ezSearchSuccess(parsePostData(await request.text()).params, result)),
+      ),
+    );
+    await expect(run(testProvider({ merchantId: "OTHER" }))).rejects.toMatchObject({
+      rawCode: "CHECKCODE_MISMATCH",
+    });
+  });
+
+  it("accepts a page past the end, which ezPay signs with the requested InvoiceNumber", async () => {
+    server.use(
+      http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), async ({ request }) => {
+        const { params } = parsePostData(await request.text());
+        return HttpResponse.json(
+          ezSearchSuccess(params, { Page: 2, PageSize: 50, AllowanceList: [] }),
+        );
+      }),
+    );
+    const res = await testProvider().search.allowance({
+      invoiceNumber: "TT10000007",
+      date: "2027-01-02",
+      page: 2,
+    });
+    expect(res).toMatchObject({ page: 2, allowances: [] });
   });
 });

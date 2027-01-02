@@ -299,10 +299,9 @@ export const ezpaySearchPayloadSchema = z
     }
   });
 
-const allowanceNoField = z
-  .string()
-  .min(1, "AllowanceNo is required")
-  .max(25, "AllowanceNo must be ≤25 chars");
+// The lookups take ≤20 chars, unlike allowanceInvalid's 25; cinv answers
+// INV10002 to 21 (verified live 2027-01-02).
+const searchAllowanceNoField = z.string().max(20, "AllowanceNo must be ≤20 chars");
 
 const ymdDateField = (field: string) =>
   z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${field} must be YYYY-MM-DD`);
@@ -317,7 +316,7 @@ export const ezpayInvalidSearchPayloadSchema = z.looseObject({
 export const ezpayAllowanceSearchPayloadSchema = z
   .looseObject({
     SearchType: z.enum(["0", "1", "2"]),
-    AllowanceNo: z.string().max(25).optional(),
+    AllowanceNo: searchAllowanceNoField.optional(),
     InvoiceNumber: z.string().max(10).optional(),
     Date: ymdDateField("Date").optional(),
     Page: z.number().int().positive().optional(),
@@ -353,7 +352,7 @@ export const ezpayAllowanceSearchPayloadSchema = z
 // --- allowance_invalid_search (查詢作廢折讓) ----------------------------------
 export const ezpayAllowanceInvalidSearchPayloadSchema = z.looseObject({
   InvoiceNumber: invoiceNumberField,
-  AllowanceNo: allowanceNoField,
+  AllowanceNo: searchAllowanceNoField.min(1, "AllowanceNo is required"),
 });
 
 /** Validate a built payload against `schema`, throwing {@link InvoiceError} on failure. */

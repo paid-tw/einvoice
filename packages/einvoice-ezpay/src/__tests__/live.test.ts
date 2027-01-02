@@ -152,6 +152,15 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
       dateType: "ALLOWANCE",
     });
     expect(byAlDate.allowances.some((a) => a.allowanceNumber === allowanceNumber)).toBe(true);
+
+    // verifyCheckCode is on, so each lookup also checked ezPay's CheckCode; an
+    // empty page is signed differently from one with rows.
+    const pastEnd = await provider.search.allowance({
+      invoiceNumber,
+      date: invoiceDate,
+      page: 2,
+    });
+    expect(pastEnd).toMatchObject({ page: 2, allowances: [] });
   });
 
   it("voids the allowance (allowanceInvalid)", async () => {

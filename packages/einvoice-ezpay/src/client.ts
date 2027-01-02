@@ -250,6 +250,9 @@ export function mapEzpayError(code: string, message?: string): InvoiceErrorCode 
     // 字軌用罄 is recoverable (the store adds numbers and the same request
     // succeeds), so it must not read as a caller-input error.
     if (message && TRACK_EXHAUSTED.test(message)) return InvoiceErrorCode.NUMBER_EXHAUSTED;
+    // 參數錯誤 in the main manual, but 查無資料 in the 折讓與作廢查詢手冊. cinv
+    // answers INV20006 for that today, so this follows the manual only.
+    if (code === "IAI10004" && message?.includes("查無資料")) return InvoiceErrorCode.NOT_FOUND;
     return InvoiceErrorCode.VALIDATION;
   }
   return InvoiceErrorCode.PROVIDER;
