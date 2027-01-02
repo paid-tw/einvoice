@@ -86,6 +86,13 @@ describe.skipIf(!live)("ezPay live (test env)", LIVE_OPTS, () => {
     expect(res.invalidDate).toBeInstanceOf(Date);
     expect(res.buyerUbn).toBeUndefined();
 
+    // ezPay signs the number as sent, but answers in upper case.
+    const lower = await provider.search.voidedInvoice({
+      invoiceNumber: invoiceNumber.toLowerCase(),
+      invoiceDate,
+    });
+    expect(lower.invoiceNumber).toBe(invoiceNumber);
+
     await expect(
       provider.search.voidedInvoice({ invoiceNumber: "ZZ00000000", invoiceDate }),
     ).rejects.toMatchObject({ code: "NOT_FOUND", rawCode: "INV20006" });
@@ -153,8 +160,14 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     });
     expect(byAlDate.allowances.some((a) => a.allowanceNumber === allowanceNumber)).toBe(true);
 
-    // verifyCheckCode is on, so each lookup also checked ezPay's CheckCode; an
-    // empty page is signed differently from one with rows.
+    // verifyCheckCode is on, so each lookup also checked ezPay's CheckCode. It
+    // signs the number as sent, whatever the case and with or without rows.
+    const lower = await provider.search.allowance({
+      invoiceNumber: invoiceNumber.toLowerCase(),
+      date: invoiceDate,
+    });
+    expect(lower.allowances[0]?.invoiceNumber).toBe(invoiceNumber);
+
     const pastEnd = await provider.search.allowance({
       invoiceNumber,
       date: invoiceDate,
@@ -186,6 +199,12 @@ describe.skipIf(!live)("ezPay live — allowance lifecycle", LIVE_OPTS, () => {
     expect(voided.amount).toEqual({ salesAmount: 100, taxAmount: 5, totalAmount: 105 });
     expect(voided.buyerUbn).toBe("28080623");
     expect(voided.invalidDate).toBeInstanceOf(Date);
+
+    const lower = await provider.search.voidedAllowance({
+      invoiceNumber: invoiceNumber.toLowerCase(),
+      allowanceNumber: allowanceNumber.toLowerCase(),
+    });
+    expect(lower.allowanceNumber).toBe(allowanceNumber);
 
     await expect(
       provider.search.voidedAllowance({ invoiceNumber, allowanceNumber: "A000000000000000" }),

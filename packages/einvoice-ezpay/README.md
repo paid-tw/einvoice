@@ -217,7 +217,7 @@ const voidedAl = await invoices.search.voidedAllowance({
 - `search.allowance` 只找得到已確認且有效的折讓；待確認（`status: "0"`）、已取消或已作廢者一律回
   `NOT_FOUND`。
 - 以發票號碼查詢時可傳 `page`／`pageSize`（預設第 1 頁、每頁 50 筆）；超出最後一頁時 `allowances` 為空陣列。
-- 三支查詢的回應都會驗證 `CheckCode`，不符或缺漏時拋出 `CHECKCODE_MISMATCH`；`verifyCheckCode: false` 可關閉。
+- 三支查詢的回應都會驗證 `CheckCode`，並確認回傳的發票號碼、折讓單號就是所查詢的（不分大小寫）；不符或缺少 `CheckCode` 時拋出 `CHECKCODE_MISMATCH`，`verifyCheckCode: false` 可關閉。
 
 ## 瀏覽器表單 POST（僅建立而不送出）
 

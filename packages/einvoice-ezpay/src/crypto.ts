@@ -92,7 +92,9 @@ export function makeCheckCode(
  * The CheckCode of the three lookup endpoints (`allowance_search`,
  * `invoice_invalid_search`, `allowance_invalid_search`; 折讓與作廢查詢手冊 1.0.1):
  * same wrapping as {@link makeCheckCode}, over 3 fields. `TimeStamp` is the one
- * sent in the request — the response does not echo it.
+ * sent in the request — the response does not echo it. `InvoiceNumber` is also the
+ * one sent, in the same case; only a lookup by allowance number (`SearchType=0`)
+ * signs the first returned row's.
  */
 export function makeSearchCheckCode(
   fields: { MerchantID: string; InvoiceNumber: string; TimeStamp: string | number },

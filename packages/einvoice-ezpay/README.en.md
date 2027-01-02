@@ -236,9 +236,10 @@ const voidedAl = await invoices.search.voidedAllowance({
   held (`status: "0"`), cancelled or voided rejects with `NOT_FOUND`.
 - Lookups by invoice number take `page` / `pageSize` (default: page 1, 50 rows);
   a page past the end resolves with an empty `allowances`.
-- All three verify the response's `CheckCode` and reject with
-  `CHECKCODE_MISMATCH` when it is wrong or missing; `verifyCheckCode: false`
-  disables it.
+- All three verify the response's `CheckCode`, and that the invoice and allowance
+  numbers returned are the ones asked for (ignoring case). A wrong number, or a
+  wrong or missing `CheckCode`, rejects with `CHECKCODE_MISMATCH`;
+  `verifyCheckCode: false` disables both checks.
 
 ## Browser Form POST (build without sending)
 

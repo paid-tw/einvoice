@@ -70,9 +70,9 @@ export function withCheckCode(result: Record<string, unknown>) {
 }
 
 /**
- * A lookup SUCCESS envelope signed the way ezPay does it: over the request's
- * TimeStamp and the response's InvoiceNumber (the first row's for a list, the
- * requested one when there is none).
+ * A lookup SUCCESS envelope signed the way ezPay does it (verified on cinv
+ * 2027-01-02): over the request's TimeStamp and InvoiceNumber as sent, or the
+ * first row's InvoiceNumber for a lookup by allowance number (SearchType 0).
  */
 export function ezSearchSuccess(
   params: Record<string, string>,
@@ -80,9 +80,8 @@ export function ezSearchSuccess(
   message = "查詢成功",
 ) {
   const rows = result.AllowanceList as Array<Record<string, unknown>> | undefined;
-  const InvoiceNumber = String(
-    result.InvoiceNumber ?? rows?.[0]?.InvoiceNumber ?? params.InvoiceNumber ?? "",
-  );
+  const signed = params.SearchType === "0" ? rows?.[0] : params;
+  const InvoiceNumber = String(signed?.InvoiceNumber ?? "");
   const CheckCode = makeSearchCheckCode(
     { MerchantID: MERCHANT, InvoiceNumber, TimeStamp: params.TimeStamp ?? "" },
     KEY,

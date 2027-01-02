@@ -471,6 +471,108 @@ describe("provider.search CheckCode verification", () => {
     });
   });
 
+  const byInvoice = {
+    path: EZPAY_ENDPOINTS.allowanceSearch.path,
+    result: lookups.allowance.result,
+    run: (p: ReturnType<typeof testProvider>, invoiceNumber = "TT10000007") =>
+      p.search.allowance({ invoiceNumber, date: "2027-01-02" }),
+  };
+
+  // `other` turns the signed request into another one sent in the same second.
+  it.each<{
+    name: string;
+    lookup: { path: string; run: (p: ReturnType<typeof testProvider>) => Promise<unknown> };
+    other?: Record<string, string>;
+    result: Record<string, unknown>;
+    message: string;
+  }>([
+    {
+      name: "voidedInvoice: reply to another invoice's lookup",
+      lookup: lookups.voidedInvoice,
+      other: { InvoiceNumber: "TT10000008" },
+      result: { InvoiceNumber: "TT10000008" },
+      message: "CheckCode mismatch",
+    },
+    {
+      name: "voidedInvoice: altered number",
+      lookup: lookups.voidedInvoice,
+      result: { InvoiceNumber: "TT10000008" },
+      message: "is for another InvoiceNumber",
+    },
+    {
+      name: "allowance: reply to another allowance's lookup",
+      lookup: lookups.allowance,
+      other: { AllowanceNo: "A270102065220526" },
+      result: { AllowanceList: [{ AllowanceNo: "A270102065220526", InvoiceNumber: "TT10000007" }] },
+      message: "is for another AllowanceNo",
+    },
+    {
+      name: "allowance by invoice: altered later row",
+      lookup: byInvoice,
+      result: { AllowanceList: [{ InvoiceNumber: "TT10000007" }, { InvoiceNumber: "TT10000008" }] },
+      message: "is for another InvoiceNumber",
+    },
+    {
+      name: "voidedAllowance: reply about the same invoice's other allowance",
+      lookup: lookups.voidedAllowance,
+      other: { AllowanceNo: "A270102065220526" },
+      result: { InvoiceNumber: "TT10000007", AllowanceNo: "A270102065220526" },
+      message: "is for another AllowanceNo",
+    },
+  ])("rejects a reply that is not about what was asked ($name)", async (c) => {
+    server.use(
+      http.post(url(c.lookup.path), async ({ request }) => {
+        const { params } = parsePostData(await request.text());
+        return HttpResponse.json(ezSearchSuccess({ ...params, ...c.other }, c.result));
+      }),
+    );
+    await expect(c.lookup.run(testProvider())).rejects.toMatchObject({
+      code: "PROVIDER",
+      rawCode: "CHECKCODE_MISMATCH",
+      message: expect.stringContaining(c.message),
+    });
+    await expect(c.lookup.run(testProvider({ verifyCheckCode: false }))).resolves.toBeDefined();
+  });
+
+  // ezPay signs the number as sent but answers in upper case.
+  it.each([
+    {
+      name: "voidedInvoice",
+      lookup: lookups.voidedInvoice,
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.voidedInvoice({ invoiceNumber: "tt10000007", invoiceDate: "2027-01-02" }),
+    },
+    {
+      name: "allowance",
+      lookup: lookups.allowance,
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.allowance({ allowanceNumber: ALLOWANCE_NO.toLowerCase() }),
+    },
+    {
+      name: "allowance by invoice",
+      lookup: byInvoice,
+      run: (p: ReturnType<typeof testProvider>) => byInvoice.run(p, "tt10000007"),
+    },
+    {
+      name: "voidedAllowance",
+      lookup: lookups.voidedAllowance,
+      run: (p: ReturnType<typeof testProvider>) =>
+        p.search.voidedAllowance({
+          invoiceNumber: "tt10000007",
+          allowanceNumber: ALLOWANCE_NO.toLowerCase(),
+        }),
+    },
+  ])("accepts lower-case numbers ($name)", async ({ lookup, run }) => {
+    server.use(
+      http.post(url(lookup.path), async ({ request }) =>
+        HttpResponse.json(
+          ezSearchSuccess(parsePostData(await request.text()).params, lookup.result),
+        ),
+      ),
+    );
+    await expect(run(testProvider())).resolves.toBeDefined();
+  });
+
   it("accepts a page past the end, which ezPay signs with the requested InvoiceNumber", async () => {
     server.use(
       http.post(url(EZPAY_ENDPOINTS.allowanceSearch.path), async ({ request }) => {
