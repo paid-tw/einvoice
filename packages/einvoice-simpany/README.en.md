@@ -11,7 +11,8 @@ Simpany ([simpany.co](https://simpany.co/e-invoice)) adapter for
 > against a live e-invoice-enabled production account (2026-08, see
 > [PR #5](https://github.com/paid-tw/einvoice/pull/5) — thanks @reidevbx). Treat
 > the write operations as a best-effort starting point and file GitHub issues for
-> any discrepancy. The package is `private: true` and is not published until verified.
+> any discrepancy. The package is published on npm, but its write operations are still
+> unverified.
 >
 > Before using it, **please read the [Disclaimer](#disclaimer)** and confirm your
 > usage complies with applicable regulations and Simpany's terms of service.
@@ -585,7 +586,6 @@ report back**.
 - **Live tests** — `src/__tests__/live.test.ts` currently covers only the auth layer
   (`SIMPANY_LIVE=1`). Live issue/void/allowance tests are welcome — note they create
   **real invoices**, so use a test-mode / test account.
-- Once verified and stable, drop `private: true` from `package.json` to publish.
 
 ## Disclaimer
 

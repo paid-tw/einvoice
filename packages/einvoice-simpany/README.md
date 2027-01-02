@@ -7,8 +7,8 @@ Simpany（[simpany.co](https://simpany.co/e-invoice)）的 [@paid-tw/einvoice](.
 > **讀取路徑**(明細 / 列表 / 字軌 / 訂閱額度的路由、必填參數、回應欄位與 enum 值)
 > 也已由社群以「已開通電子發票」的正式帳號唯讀驗證(2026-08,見
 > [PR #5](https://github.com/paid-tw/einvoice/pull/5),感謝 @reidevbx)。
-> 請把寫入操作當成 best-effort 起點使用,遇到不符就發 GitHub issue。本套件標記
-> `private: true`,驗證通過前不會發佈到 npm。
+> 請把寫入操作當成 best-effort 起點使用,遇到不符就發 GitHub issue。本套件已發佈到
+> npm,但寫入操作仍未驗證。
 >
 > 使用前**請務必詳閱下方[免責聲明](#免責聲明)**,並自行確認符合相關法規與 Simpany 服務條款。
 
@@ -511,7 +511,6 @@ SIMPANY_LIVE=1 SIMPANY_ACCOUNT=… SIMPANY_PASSWORD=… \
      `pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test`。
 - **Live 測試**:`src/__tests__/live.test.ts` 目前只涵蓋登入層(`SIMPANY_LIVE=1`)。歡迎補上有權限
   帳號的開立/作廢/折讓 live 測試——注意這會產生**真實發票**,請使用測試模式 / 測試帳號。
-- 驗證通過、操作穩定後,即可移除 `package.json` 的 `private: true` 對外發佈。
 
 ## 免責聲明
 
