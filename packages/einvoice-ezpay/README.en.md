@@ -53,7 +53,7 @@ move.
 | `mode` | | `"TEST"` (default, cinv) or `"PRODUCTION"` (inv) |
 | `respondType` | | `"JSON"` (default) or `"String"` |
 | `validatePayload` | | validate the issue payload locally (default `true`) |
-| `verifyCheckCode` | | verify the `CheckCode` on issue-family responses (expert knob) |
+| `verifyCheckCode` | | verify the `CheckCode` on issue-family, 字軌 and `provider.search` responses (expert knob) |
 | `debug` | | optional request-tracing logger (metadata only: method / url / status / duration / error; no bodies). Default `undefined` |
 
 Inputs are validated against the shared schema first; failures throw `InvoiceError` (code `VALIDATION`). ezPay only supports TWD — a non-TWD `currency` is rejected before sending (`UNSUPPORTED`).
@@ -231,6 +231,15 @@ const voidedAl = await invoices.search.voidedAllowance({
   allowanceNumber: "A261216025319565",
 });
 ```
+
+- `search.allowance` only finds confirmed, active allowances; one that is still
+  held (`status: "0"`), cancelled or voided rejects with `NOT_FOUND`.
+- Lookups by invoice number take `page` / `pageSize` (default: page 1, 50 rows);
+  a page past the end resolves with an empty `allowances`.
+- All three verify the response's `CheckCode`, and that the invoice and allowance
+  numbers returned are the ones asked for (ignoring case). A wrong number, or a
+  wrong or missing `CheckCode`, rejects with `CHECKCODE_MISMATCH`;
+  `verifyCheckCode: false` disables both checks.
 
 ## Browser Form POST (build without sending)
 

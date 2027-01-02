@@ -5,6 +5,7 @@ export {
   encryptPostData,
   decryptPostData,
   makeCheckCode,
+  makeSearchCheckCode,
   makeTrackCheckCode,
   makeCheckValue,
 } from "./crypto.js";

@@ -97,6 +97,13 @@ describe("mapEzpayError (ezPay §九 錯誤代碼)", () => {
   });
 });
 
+describe("mapEzpayError — IAI10004 means two things", () => {
+  it("is 參數錯誤 in the main manual, 查無資料 in the 折讓與作廢查詢手冊", () => {
+    expect(mapEzpayError("IAI10004", "參數錯誤")).toBe("VALIDATION");
+    expect(mapEzpayError("IAI10004", "查無資料-折讓單")).toBe("NOT_FOUND");
+  });
+});
+
 describe("mapEzpayError — LIB10014 (24h re-void rate limit)", () => {
   // Previously swept into the VALIDATION fallthrough. It is a transient
   // frequency limit (verified live on cinv 2026-07) — the request is valid

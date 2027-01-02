@@ -26,7 +26,8 @@ export interface EzpayConfig extends BaseProviderConfig {
   companyHashIV?: string;
   /**
    * Verify the `CheckCode` on issue-family responses (issue / issuePending /
-   * triggerIssue) and the 字軌 responses (`provider.track`) to detect a tampered or mis-routed reply (default `true`).
+   * triggerIssue), the 字軌 responses (`provider.track`) and the lookups in
+   * `provider.search` to detect a tampered or mis-routed reply (default `true`).
    */
   verifyCheckCode?: boolean;
 }

@@ -5,6 +5,7 @@ import {
   decryptPostData,
   encryptPostData,
   makeCheckCode,
+  makeSearchCheckCode,
   makeCheckValue,
 } from "./crypto.js";
 
@@ -27,6 +28,24 @@ describe("makeCheckCode", () => {
       IV,
     );
     expect(code).toBe("303AB800650B724733B5D91CBCE075D9EA09E4CDE9CD33461D45F07D5EC7EECB");
+  });
+});
+
+describe("makeSearchCheckCode (折讓與作廢查詢)", () => {
+  it("wraps InvoiceNumber, MerchantID and TimeStamp as HashIV=…&<fields>&HashKey=…", () => {
+    const expected = createHash("sha256")
+      .update(
+        `HashIV=${IV}&InvoiceNumber=TT10000007&MerchantID=321&TimeStamp=1798843939&HashKey=${KEY}`,
+      )
+      .digest("hex")
+      .toUpperCase();
+    expect(
+      makeSearchCheckCode(
+        { MerchantID: "321", InvoiceNumber: "TT10000007", TimeStamp: 1798843939 },
+        KEY,
+        IV,
+      ),
+    ).toBe(expected);
   });
 });
 

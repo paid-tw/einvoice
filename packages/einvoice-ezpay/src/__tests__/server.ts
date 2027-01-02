@@ -1,6 +1,6 @@
 import { setupServer } from "msw/node";
 import { createEzpayProvider } from "../provider.js";
-import { decryptPostData, encryptPostData, makeCheckCode } from "../crypto.js";
+import { decryptPostData, encryptPostData, makeCheckCode, makeSearchCheckCode } from "../crypto.js";
 
 export const BASE = "https://ezpay.test";
 export const MERCHANT = "TEST1234567890";
@@ -67,4 +67,25 @@ export function withCheckCode(result: Record<string, unknown>) {
       IV,
     ),
   };
+}
+
+/**
+ * A lookup SUCCESS envelope signed the way ezPay does it (verified on cinv
+ * 2027-01-02): over the request's TimeStamp and InvoiceNumber as sent, or the
+ * first row's InvoiceNumber for a lookup by allowance number (SearchType 0).
+ */
+export function ezSearchSuccess(
+  params: Record<string, string>,
+  result: Record<string, unknown>,
+  message = "查詢成功",
+) {
+  const rows = result.AllowanceList as Array<Record<string, unknown>> | undefined;
+  const signed = params.SearchType === "0" ? rows?.[0] : params;
+  const InvoiceNumber = String(signed?.InvoiceNumber ?? "");
+  const CheckCode = makeSearchCheckCode(
+    { MerchantID: MERCHANT, InvoiceNumber, TimeStamp: params.TimeStamp ?? "" },
+    KEY,
+    IV,
+  );
+  return ezSuccess({ ...result, CheckCode }, message);
 }
