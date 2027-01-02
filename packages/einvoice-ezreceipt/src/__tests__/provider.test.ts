@@ -1,4 +1,4 @@
-import { Capability, supports } from "@paid-tw/einvoice";
+import { Capability, type IssueInvoiceInput, supports } from "@paid-tw/einvoice";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { EZRECEIPT_ENDPOINTS as EP, ezreceiptTaxType } from "../index.js";
@@ -159,6 +159,42 @@ describe("issue", () => {
     server.use(issueCapture(twd));
     await testProvider().issue({ ...b2cInput, currency: "TWD" });
     expect(twd.body?.currency).toBeUndefined();
+  });
+
+  it("accepts a member id in buyer.email", async () => {
+    const cap: { body?: Record<string, unknown> } = {};
+    server.use(loginHandler(), issueCapture(cap));
+    await testProvider().issue({
+      ...b2cInput,
+      buyer: { name: "買受人", email: "member_001" },
+      carrier: { type: "MEMBER" },
+    });
+    expect(cap.body?.carrier).toMatchObject({ carrierType: 1, carrierInfo: "member_001" });
+  });
+
+  // No handler is registered, so a request that got past the checks would fail
+  // as an unhandled request, not as VALIDATION.
+  it.each<[string, Partial<IssueInvoiceInput>, RegExp]>([
+    ["no orderId", { orderId: "" }, /orderId/],
+    ["no items", { items: [] }, /items/],
+    ["an invalid 統編", { buyer: { ubn: "12345678" }, carrier: undefined }, /統一編號/],
+    [
+      "a total that is not sales + tax",
+      { amount: { salesAmount: 100, taxAmount: 5, totalAmount: 999 } },
+      /salesAmount \+ taxAmount/,
+    ],
+    ["both a carrier and a donation", { donation: { npoban: "168001" } }, /carrier and a donation/],
+    [
+      "both a 統編 and a donation",
+      { buyer: { ubn: "53538851" }, carrier: undefined, donation: { npoban: "168001" } },
+      /cannot be donated/,
+    ],
+  ])("rejects an invoice with %s before sending", async (_, override, message) => {
+    await expect(testProvider().issue({ ...b2cInput, ...override })).rejects.toMatchObject({
+      code: "VALIDATION",
+      provider: "ezreceipt",
+      message: expect.stringMatching(message),
+    });
   });
 
   it("rejects invalid input via the shared schema as a normalized InvoiceError (allowance)", async () => {
