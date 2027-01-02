@@ -4,6 +4,7 @@ import {
   InvoiceErrorCode,
   InvoiceStatus,
   allowanceInputSchema,
+  issueInvoiceInputSchema,
   parseInput,
   parseTaipeiDate,
   queryInvoiceInputSchema,
@@ -86,10 +87,12 @@ export class EzreceiptProvider implements InvoiceProvider {
 
   /** 開立發票 — all-in-one (creates the order from `prodList` + issues). */
   async issue(input: IssueInvoiceInput): Promise<IssueInvoiceResult> {
-    // NB: issue intentionally does NOT run the shared issueInvoiceInputSchema —
-    // ezReceipt accepts a member id via `buyer.email` (carrierInfo fallback), so a
-    // non-email value is valid here and the schema's `.email()` check would reject
-    // it. void / allowance / voidAllowance / query DO use the shared schemas.
+    // The shared schema, minus two fields ezReceipt reads differently: `buyer.email`
+    // may hold a member id (carrierInfo fallback), and `currency` is passed through
+    // without an exchangeRate. Any other buyer is left as is for the schema to reject.
+    const buyer =
+      typeof input.buyer?.email === "string" ? { ...input.buyer, email: undefined } : input.buyer;
+    parseInput(issueInvoiceInputSchema, { ...input, buyer, currency: undefined }, "ezreceipt");
     const r = await this.client.request<Record<string, unknown>>(
       ENDPOINTS.issue,
       this.buildIssueBody(input),

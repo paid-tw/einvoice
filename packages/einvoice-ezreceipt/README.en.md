@@ -91,7 +91,7 @@ await invoices.voidAllowance({
 - **Donation**: pass `donation.npoban` → carrierType 5.
 - **Mixed tax**: set per-item `taxType` (taxable 應稅 / zero-rated 零稅率 / tax-free 免稅).
 
-> **Validation**: `issue` intentionally skips the shared schema — ezReceipt accepts a member id via `buyer.email`, which the schema's `.email()` check would reject; `void` / `allowance` / `voidAllowance` / `query` DO use the shared schema and throw `InvoiceError` (code `VALIDATION`) on failure.
+> **Validation**: all five operations check their input with the shared schema first and throw `InvoiceError` (code `VALIDATION`) on failure. `issue` leaves two fields unchecked: `buyer.email` (ezReceipt accepts a member id there) and `currency` (passed through, with no `exchangeRate` required).
 
 > **API output version**: accounts opened after 2024-07-01 default to v1.1 (data model) output,
 > whose fields differ from v1.0. The five unified operations support both and detect which one

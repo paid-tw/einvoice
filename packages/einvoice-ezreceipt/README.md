@@ -89,7 +89,7 @@ await invoices.voidAllowance({
 - **捐贈**：傳入 `donation.npoban` → carrierType 5。
 - **混合稅率**：設定逐項 `taxType`（應稅 / 零稅率 / 免稅）。
 
-> **驗證策略**：`issue` 刻意不套用共用 schema —— ezReceipt 允許用 `buyer.email` 帶會員 id（schema 的 `.email()` 會誤擋）；`void` / `allowance` / `voidAllowance` / `query` 則使用共用 schema，失敗丟出 `InvoiceError`（code `VALIDATION`）。
+> **驗證策略**：五個操作都先用共用 schema 檢查，失敗丟出 `InvoiceError`（code `VALIDATION`）。`issue` 有兩個例外不檢查：`buyer.email`（ezReceipt 允許放會員 id）與 `currency`（原樣轉送，不要求 `exchangeRate`）。
 
 > **API 輸出版本**：2024-07-01 後申請的帳號預設為 v1.1（資料模型）輸出，欄位與 v1.0
 > 不同。統一介面的 5 個操作兩者皆支援，會自動判斷；`raw` 與 `listInvoices` 的資料列則是

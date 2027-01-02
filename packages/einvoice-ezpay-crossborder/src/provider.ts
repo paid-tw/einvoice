@@ -30,7 +30,12 @@ import {
   makeCheckCode,
 } from "@paid-tw/einvoice-ezpay";
 import { CB_ENDPOINTS } from "./endpoints.js";
-import { assertValidCrossBorderIssue, resolveCurrency } from "./validation.js";
+import {
+  assertValidCrossBorderAllowance,
+  assertValidCrossBorderIssue,
+  crossBorderAllowanceSchema,
+  resolveCurrency,
+} from "./validation.js";
 
 /** Cross-border provider config — identical shape to {@link EzpayConfig}. */
 export type EzpayCrossBorderConfig = EzpayConfig;
@@ -196,8 +201,10 @@ export class EzpayCrossBorderProvider implements InvoiceProvider {
    * (`currency`, `exchangeRate`, `buyerEmail`, `merchantOrderNo`).
    */
   async allowance(input: AllowanceInput): Promise<AllowanceResult> {
+    parseInput(crossBorderAllowanceSchema, input, "ezpay-crossborder");
     const opts = (input.providerOptions ?? {}) as Record<string, unknown>;
     const currency = resolveCurrency({ currency: opts.currency as string | undefined });
+    if (this.config.validatePayload !== false) assertValidCrossBorderAllowance(input, currency);
     const foreign = currency !== "TWD";
     const items = joinItems(input.items, foreign);
     const res = await ezpayRequest(this.config, CB_ENDPOINTS.allowance.path, {

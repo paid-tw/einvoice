@@ -142,9 +142,9 @@ A provider that lacks `FOREIGN_CURRENCY` rejects a non-TWD `currency` with an
   works when two copies of the package are loaded (dual ESM/CJS, version skew).
 - Adapters validate inputs with the shared Zod schemas (via `parseInput`) before
   hitting the network; a failure rejects with `InvoiceError` (code `VALIDATION`).
-  Two intentional exceptions keep their own validators: ezReceipt's `issue`
-  (accepts a member id via `buyer.email`) and the cross-border `issue`/`allowance`
-  (2-decimal foreign amounts).
+  Two intentional exceptions: ezReceipt's `issue` leaves `buyer.email` (may hold a
+  member id) and `currency` unchecked, and the cross-border `issue`/`allowance` check
+  amounts themselves (2-decimal foreign amounts).
 - Set `debug` on a config to trace every HTTP call — metadata-only events
   (provider / method / url / status / duration / error), not bodies.
 

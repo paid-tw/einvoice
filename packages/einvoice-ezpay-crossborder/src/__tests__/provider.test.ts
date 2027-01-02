@@ -1,4 +1,4 @@
-import { Capability, supports } from "@paid-tw/einvoice";
+import { type AllowanceInput, Capability, supports } from "@paid-tw/einvoice";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { EZPAY_CB_ENDPOINTS } from "../index.js";
@@ -352,6 +352,104 @@ describe("allowance lifecycle", () => {
       amount: twdInput.amount,
     });
     expect(data).toMatchObject({ Status: "0", MerchantOrderNo: "ALLOW_9" });
+  });
+
+  // No handler is registered: a request that got past the checks would fail as
+  // an unhandled request, not as VALIDATION.
+  const allowance = {
+    invoiceNumber: "CC1",
+    allowanceId: "ORDER_1",
+    items: twdInput.items,
+    amount: twdInput.amount,
+  };
+  const usd = {
+    ...allowance,
+    items: [{ description: "Service", quantity: 1, unitPrice: 21.3, amount: 21.3 }],
+    amount: { salesAmount: 20.3, taxAmount: 1, totalAmount: 21.3 },
+    providerOptions: { currency: "USD" },
+  };
+
+  it.each<[string, AllowanceInput, RegExp]>([
+    ["no invoice number", { ...allowance, invoiceNumber: "" }, /invoiceNumber/],
+    ["no items", { ...allowance, items: [] }, /items/],
+    [
+      "a zero quantity",
+      { ...allowance, items: [{ ...twdInput.items[0]!, quantity: 0 }] },
+      /quantity/,
+    ],
+    [
+      "a total that is not sales + tax",
+      { ...allowance, amount: { ...twdInput.amount, taxAmount: 4 } },
+      /salesAmount \+ taxAmount/,
+    ],
+    [
+      "a line that is not quantity × unitPrice",
+      { ...allowance, items: [{ ...twdInput.items[0]!, quantity: 2 }] },
+      /quantity × unitPrice/,
+    ],
+    [
+      "lines that do not sum to the total",
+      { ...allowance, items: [{ ...twdInput.items[0]!, unitPrice: 100, amount: 100 }] },
+      /sum to amount\.totalAmount/,
+    ],
+    [
+      "more than 2 decimals",
+      {
+        ...usd,
+        items: [{ description: "Service", quantity: 1, unitPrice: 21.305, amount: 21.305 }],
+        amount: { salesAmount: 20.305, taxAmount: 1, totalAmount: 21.305 },
+      },
+      /≤2 decimals/,
+    ],
+  ])("rejects an allowance with %s before sending", async (_, input, message) => {
+    await expect(testProvider().allowance(input)).rejects.toMatchObject({
+      code: "VALIDATION",
+      provider: "ezpay-crossborder",
+      message: expect.stringMatching(message),
+    });
+  });
+
+  it.each([undefined, null])("rejects an amount of %s with VALIDATION", async (amount) => {
+    const bad = { amount } as unknown as Pick<AllowanceInput, "amount">;
+    const expected = { code: "VALIDATION", message: expect.stringMatching(/^amount/) };
+    await expect(testProvider().allowance({ ...allowance, ...bad })).rejects.toMatchObject(
+      expected,
+    );
+    await expect(testProvider().issue({ ...twdInput, ...bad })).rejects.toMatchObject(expected);
+  });
+
+  it("rejects decimal amounts without providerOptions.currency instead of rounding them", async () => {
+    await expect(
+      testProvider().allowance({ ...usd, providerOptions: undefined }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringContaining("set providerOptions.currency"),
+    });
+  });
+
+  it("sends foreign-currency amounts with 2 decimals", async () => {
+    let data: Record<string, string> | undefined;
+    server.use(
+      http.post(url(EZPAY_CB_ENDPOINTS.allowance.path), async ({ request }) => {
+        data = parseRequest(await request.text());
+        return HttpResponse.json(ceSuccess({ AllowanceNo: "A1", AllowanceAmt: "21.30" }));
+      }),
+    );
+    await testProvider().allowance(usd);
+    expect(data).toMatchObject({ ItemPrice: "21.30", ItemAmt: "21.30", TotalAmt: "21.30" });
+  });
+
+  it("skips the amount checks with validatePayload: false", async () => {
+    server.use(
+      http.post(url(EZPAY_CB_ENDPOINTS.allowance.path), () =>
+        HttpResponse.json(ceSuccess({ AllowanceNo: "A1", AllowanceAmt: "105" })),
+      ),
+    );
+    const res = await testProvider({ validatePayload: false }).allowance({
+      ...allowance,
+      amount: { ...twdInput.amount, taxAmount: 4 },
+    });
+    expect(res.allowanceNumber).toBe("A1");
   });
 
   it("confirms and cancels a pending allowance (allowance_touch)", async () => {
