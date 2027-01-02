@@ -19,18 +19,18 @@ pnpm format         # oxfmt --write   (oxc formatter, printWidth 100)
 pnpm format:check   # oxfmt --check   (CI gate; fails if anything is unformatted)
 ```
 
-**Before pushing, run what CI runs:** `pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test`. CI (`.github/workflows/ci.yml`) has two jobs: a **build job** (Node 22 — `build` → `typecheck` → `lint` → `format:check` → `check:exports`) and a **test matrix** (Node 18/20/22/24, offline tests only; tests resolve workspace packages to source via the vitest alias, so they need no build). `pnpm build` includes the **`.d.ts` declaration build** (tsdown — a distinct type check that can fail even when `pnpm test` is green, e.g. a public-API/arity issue that only surfaces in the declaration build). The build toolchain (tsdown/rolldown) needs **Node ≥22**, distinct from the library's runtime floor of `engines >=18` (consumers run the prebuilt dist). Don't infer a green CI from `pnpm test` alone — and don't mask the build's exit status (a silenced `pnpm build` that falls through to a later `|| echo OK` hides a real failure).
+**Before pushing, run what CI runs:** `pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:exports && pnpm test:coverage`. CI (`.github/workflows/ci.yml`) has two jobs: a **build job** (Node 22 — `build` → `typecheck` → `lint` → `format:check` → `check:exports` → `test:coverage`, which enforces the thresholds in `vitest.config.ts`) and a **test matrix** (Node 20/22/24, as vitest 4 needs Node ≥20; offline tests only; tests resolve workspace packages to source via the vitest alias, so they need no build). `pnpm build` includes the **`.d.ts` declaration build** (tsdown — a distinct type check that can fail even when `pnpm test` is green, e.g. a public-API/arity issue that only surfaces in the declaration build). The build toolchain (tsdown/rolldown) needs **Node ≥22**, distinct from the library's runtime floor of `engines >=18` (consumers run the prebuilt dist). Don't infer a green CI from `pnpm test` alone — and don't mask the build's exit status (a silenced `pnpm build` that falls through to a later `|| echo OK` hides a real failure).
 
-Run a single package's tests / a single file / a single test:
+Run a single package's tests / a single file / a single test. Run vitest from the repo root: `pnpm --filter <pkg> exec vitest` runs inside the package, where the root config's `packages/*/src/**` include matches nothing ("No test files found"). Keep the trailing slash on a package path, or `packages/einvoice-ezpay` also matches `einvoice-ezpay-crossborder`.
 ```bash
-pnpm --filter @paid-tw/einvoice-amego exec vitest run
+pnpm exec vitest run packages/einvoice-amego/
 pnpm exec vitest run packages/einvoice-amego/src/__tests__/unified.test.ts
 pnpm exec vitest run -t "issue"        # by test name
 ```
 
-**Live tests** hit real provider sandboxes and are skipped unless gated env vars are set (`AMEGO_LIVE=1`, `ECPAY_LIVE=1`, `EZPAY_LIVE=1`, etc.). CI runs offline only. Example:
+**Live tests** call the real provider APIs and are skipped unless gated env vars are set (`AMEGO_LIVE=1`, `ECPAY_LIVE=1`, `EZPAY_LIVE=1`, etc.). They use each provider's sandbox or test host, except Simpany's (`SIMPANY_LIVE=1`), which logs in to **production**: its write operations would issue real invoices, so the suite is read-only unless you have a test account. CI runs offline only. Example:
 ```bash
-AMEGO_LIVE=1 pnpm --filter @paid-tw/einvoice-amego exec vitest run live
+AMEGO_LIVE=1 pnpm exec vitest run packages/einvoice-amego/src/__tests__/live.test.ts
 ```
 
 ## Architecture
@@ -44,9 +44,10 @@ AMEGO_LIVE=1 pnpm --filter @paid-tw/einvoice-amego exec vitest run live
 @paid-tw/einvoice-ezpay      ezPay 藍新 (AES)
 @paid-tw/einvoice-ezpay-crossborder   ezPay 境外電商 (cross-border B2C)
 @paid-tw/einvoice-ezreceipt  ezReceipt 易發票 (order-oriented REST, token auth)
+@paid-tw/einvoice-simpany    Simpany (REST, JWT login; write operations not verified live, see its README)
 ```
 
-Adapters depend on core via `workspace:*` and list it as a tsdown `external` — they never bundle it. Install only the adapter you use; adapters don't pull in each other's deps.
+Adapters depend on core via `workspace:*` and list it as a tsdown `external` — they never bundle it. Install only the adapter you use; adapters don't depend on each other, except `einvoice-ezpay-crossborder`, which builds on `einvoice-ezpay` (also `external`), so a release of `einvoice-ezpay` bumps it too.
 
 **Core helpers adapters reuse** (all exported from `@paid-tw/einvoice`): `parseInput` (schema → validated input, raising `InvoiceError`), `taxTypeToCode` (unified `TaxType` → MIG `1`/`2`/`3`), `parseTaipeiDate`/`taipeiDateTime` (Asia/Taipei date ⇄ wire string), `tracedFetch` (the debug-logging fetch wrapper), and the amount helpers `composeTaxExclusive`/`splitTaxInclusive`. Prefer these over re-implementing per adapter.
 
@@ -64,7 +65,7 @@ Adapters depend on core via `workspace:*` and list it as a tsdown `external` —
 
 ### Tests
 
-Offline adapter tests mock the provider HTTP boundary with **MSW** (`msw/node`). Each adapter has a `src/__tests__/server.ts` exposing a shared `setupServer()`, a `testProvider()` pointed at a fake base URL, and body-parsing helpers; `fixtures.ts` holds canned responses. The `live.test.ts` suites are `describe.skipIf(!live)` and may set `retry` for transient sandbox throttling. Vitest aliases `@paid-tw/einvoice` to the core *source* (`packages/einvoice/src/index.ts`) so tests run without building core first.
+Offline adapter tests mock the provider HTTP boundary with **MSW** (`msw/node`). Each adapter has a `src/__tests__/server.ts` exposing a shared `setupServer()`, a `testProvider()` pointed at a fake base URL, and body-parsing helpers. Canned responses come from envelope helpers in the same file; Amego keeps its own in `fixtures.ts`. ECPay, ezPay and cross-border also replay responses recorded from the real test hosts (`recorded.test.ts`, `recordings/`). The `live.test.ts` suites are `describe.skipIf(!live)` and may set `retry` for transient sandbox throttling. Vitest aliases `@paid-tw/einvoice` to the core *source* (`packages/einvoice/src/index.ts`) so tests run without building core first.
 
 ## Releasing
 

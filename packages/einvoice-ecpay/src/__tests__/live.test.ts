@@ -8,7 +8,7 @@ import { taipeiDate, trackOptions } from "./stage.js";
  * Credentials default to the public {@link ECPAY_SANDBOX}, so `ECPAY_LIVE=1` alone
  * is enough; override with ECPAY_MERCHANT_ID / ECPAY_HASH_KEY / ECPAY_HASH_IV.
  *
- *   ECPAY_LIVE=1 pnpm --filter @paid-tw/einvoice-ecpay exec vitest run live
+ *   ECPAY_LIVE=1 pnpm exec vitest run packages/einvoice-ecpay/src/__tests__/live.test.ts
  */
 const live = process.env.ECPAY_LIVE === "1";
 const LIVE_OPTS = { retry: 2 } as const;

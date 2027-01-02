@@ -19,7 +19,7 @@ function taipeiTodayInfo() {
  * the public {@link AMEGO_SANDBOX}, so `AMEGO_LIVE=1` alone is enough; override
  * with AMEGO_SELLER / AMEGO_APP_KEY for your own account.
  *
- *   AMEGO_LIVE=1 pnpm --filter @paid-tw/einvoice-amego exec vitest run live
+ *   AMEGO_LIVE=1 pnpm exec vitest run packages/einvoice-amego/src/__tests__/live.test.ts
  */
 const live = process.env.AMEGO_LIVE === "1";
 
