@@ -1,4 +1,12 @@
-import { InvoiceError, InvoiceErrorCode, type IssueInvoiceInput } from "@paid-tw/einvoice";
+import {
+  allowanceInputSchema,
+  InvoiceError,
+  InvoiceErrorCode,
+  type AllowanceInput,
+  type AmountSummary,
+  type InvoiceItem,
+  type IssueInvoiceInput,
+} from "@paid-tw/einvoice";
 
 /** Small tolerance for foreign-currency (2-decimal) amount comparisons. */
 const EPS = 0.005;
@@ -73,8 +81,41 @@ export function assertValidCrossBorderIssue(input: IssueInvoiceInput): void {
     throw fail("at least one item is required");
   }
 
-  // --- amounts -------------------------------------------------------------
-  const { salesAmount, taxAmount, totalAmount } = input.amount;
+  assertValidAmounts(input.amount, input.items, currency);
+}
+
+/**
+ * The shared allowance schema without `amount`, whose integer-only rule would
+ * reject foreign-currency amounts. {@link assertValidCrossBorderAllowance}
+ * checks `amount` instead.
+ */
+export const crossBorderAllowanceSchema = allowanceInputSchema.omit({ amount: true });
+
+/**
+ * Validate an allowance's amounts. The currency comes from
+ * `providerOptions.currency`; left out on a foreign-currency invoice, the
+ * amounts would be rounded to whole numbers and the wrong sum credited.
+ */
+export function assertValidCrossBorderAllowance(input: AllowanceInput, currency: string): void {
+  assertValidAmounts(
+    input.amount,
+    input.items,
+    currency,
+    currency === "TWD"
+      ? "; for a foreign-currency invoice, set providerOptions.currency to its currency"
+      : "",
+  );
+}
+
+/** Amounts fit the currency, each line is quantity × unitPrice, and the lines sum to the total. */
+function assertValidAmounts(
+  amount: AmountSummary,
+  items: InvoiceItem[],
+  currency: string,
+  hint = "",
+): void {
+  const foreign = currency !== "TWD";
+  const { salesAmount, taxAmount, totalAmount } = amount;
   for (const [name, v] of [
     ["salesAmount", salesAmount],
     ["taxAmount", taxAmount],
@@ -82,7 +123,7 @@ export function assertValidCrossBorderIssue(input: IssueInvoiceInput): void {
   ] as const) {
     if (!isValidAmount(v, foreign)) {
       throw fail(
-        `amount.${name} must be ${foreign ? "a number with ≤2 decimals" : "an integer"} for currency ${currency}`,
+        `amount.${name} must be ${foreign ? "a number with ≤2 decimals" : "an integer"} for currency ${currency}${hint}`,
       );
     }
   }
@@ -91,10 +132,10 @@ export function assertValidCrossBorderIssue(input: IssueInvoiceInput): void {
   }
 
   let itemSum = 0;
-  for (const item of input.items) {
+  for (const item of items) {
     if (!isValidAmount(item.unitPrice, foreign) || !isValidAmount(item.amount, foreign)) {
       throw fail(
-        `item "${item.description}" price/amount must be ${foreign ? "≤2-decimal numbers" : "integers"} for currency ${currency}`,
+        `item "${item.description}" price/amount must be ${foreign ? "≤2-decimal numbers" : "integers"} for currency ${currency}${hint}`,
       );
     }
     if (Math.abs(item.quantity * item.unitPrice - item.amount) > EPS) {

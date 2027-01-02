@@ -124,12 +124,15 @@ per-item tax types throws `UNSUPPORTED`.
 | `hashKey` | ✅ | 32-char AES HashKey (server-side only) |
 | `hashIV` | ✅ | 16-char AES HashIV (server-side only) |
 | `mode` | | `"TEST"` (default, cinv) or `"PRODUCTION"` (inv) |
-| `validatePayload` | | validate the issue payload locally (default `true`) |
+| `validatePayload` | | validate the issue and allowance payloads locally (default `true`) |
 | `debug` | | optional request-tracing logger (metadata only: method / url / status / duration / error; no bodies) (default `undefined`) |
 
 `issue` / `allowance` use a custom validator (foreign-currency 2-decimal amounts),
 while `void` / `voidAllowance` / `query` use the shared schema; failures throw
 `InvoiceError` (code `VALIDATION`, or `UNSUPPORTED` for capability limits).
+
+An allowance on a foreign-currency invoice needs `providerOptions.currency`. Without it
+the amounts are read as TWD, and decimals throw `VALIDATION`.
 
 Live tests run with `EZPAY_CB_LIVE=1` against a cross-border (境外電商) test merchant.
 
