@@ -32,6 +32,14 @@ const invoices = createEzpayCrossBorderProvider({
 > `INV10023 企業類型不符` (merchant-type mismatch). For the standard service use
 > [`@paid-tw/einvoice-ezpay`](https://www.npmjs.com/package/@paid-tw/einvoice-ezpay).
 
+> ⚠️ **Known issue (tested 2027-01-02): allowances cannot be issued on the test
+> environment.** `allowance()` always fails with `VALIDATION` (`rawCode: "LIB10006"`,
+> `折讓金額格式錯誤`, "invalid allowance amount format"). Your amounts are not the cause:
+> changing the amount, decimals, tax or currency makes no difference, and the same fields
+> worked on 2026-06-17. It looks like a fault on ezPay's side, which ezPay has not
+> confirmed yet, and there is no known workaround. Production is untested, so check it
+> before relying on allowances. Issue, query, void and two-phase issue are not affected.
+
 ## Foreign currency
 
 Set `currency` (ISO 4217) + `exchangeRate`; the amounts then carry 2 decimals.
@@ -77,6 +85,7 @@ await invoices.triggerIssue({ invoiceTransNo: pend.invoiceTransNo, orderId: pend
 await invoices.void({ invoiceNumber: "CC00000014", reason: "Customer canceled" });
 
 // Allowance — defaults to pending (Status=0); confirm/cancel later, or confirm now.
+// (Currently fails on the test environment, see the known issue above.)
 const al = await invoices.allowance({
   invoiceNumber: "CC00000014",
   allowanceId: "ORDER_1",

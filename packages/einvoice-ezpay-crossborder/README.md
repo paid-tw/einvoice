@@ -31,6 +31,12 @@ const invoices = createEzpayCrossBorderProvider({
 > `INV10023 企業類型不符`。標準版請改用
 > [`@paid-tw/einvoice-ezpay`](https://www.npmjs.com/package/@paid-tw/einvoice-ezpay)。
 
+> ⚠️ **已知問題（2027-01-02 實測）：測試環境目前無法開立折讓。** `allowance()` 一律失敗，
+> 丟出 `VALIDATION`（`rawCode: "LIB10006"`，`折讓金額格式錯誤`）。這不是金額填錯：換過金額、
+> 小數位數、稅額與幣別，結果都一樣，而同樣的欄位在 2026-06-17 可以成功。研判是 ezPay 端的
+> 問題，尚待 ezPay 確認，目前沒有已知的繞過方式。正式環境未測試，使用折讓前請先確認。
+> 開立、查詢、作廢與兩段式開立不受影響。
+
 ## 外幣
 
 設定 `currency`（ISO 4217）+ `exchangeRate`，金額即帶 2 位小數。使用
@@ -73,7 +79,7 @@ await invoices.triggerIssue({ invoiceTransNo: pend.invoiceTransNo, orderId: pend
 // 作廢。
 await invoices.void({ invoiceNumber: "CC00000014", reason: "客戶取消" });
 
-// 折讓 —— 預設為待確認（Status=0）；可稍後確認/取消，或立即確認。
+// 折讓 —— 預設為待確認（Status=0）；可稍後確認/取消，或立即確認。（測試環境目前無法使用，見上方「已知問題」）
 const al = await invoices.allowance({
   invoiceNumber: "CC00000014",
   allowanceId: "ORDER_1",
