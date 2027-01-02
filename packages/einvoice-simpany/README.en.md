@@ -556,7 +556,7 @@ const { contentType, data } = await provider.printReceipt(receiptId, { format: "
 ## Tests
 
 ```bash
-pnpm --filter @paid-tw/einvoice-simpany exec vitest run
+pnpm exec vitest run packages/einvoice-simpany/
 
 # Live (auth layer only, against production):
 SIMPANY_LIVE=1 SIMPANY_ACCOUNT=… SIMPANY_PASSWORD=… \

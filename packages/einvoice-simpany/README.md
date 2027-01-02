@@ -486,7 +486,7 @@ const { contentType, data } = await provider.printReceipt(receiptId, { format: "
 ## 測試
 
 ```bash
-pnpm --filter @paid-tw/einvoice-simpany exec vitest run
+pnpm exec vitest run packages/einvoice-simpany/
 
 # Live(僅驗證登入層,打正式環境):
 SIMPANY_LIVE=1 SIMPANY_ACCOUNT=… SIMPANY_PASSWORD=… \
