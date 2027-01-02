@@ -89,12 +89,10 @@ export class EzreceiptProvider implements InvoiceProvider {
   async issue(input: IssueInvoiceInput): Promise<IssueInvoiceResult> {
     // The shared schema, minus two fields ezReceipt reads differently: `buyer.email`
     // may hold a member id (carrierInfo fallback), and `currency` is passed through
-    // without an exchangeRate.
-    parseInput(
-      issueInvoiceInputSchema,
-      { ...input, buyer: input.buyer && { ...input.buyer, email: undefined }, currency: undefined },
-      "ezreceipt",
-    );
+    // without an exchangeRate. Any other buyer is left as is for the schema to reject.
+    const buyer =
+      typeof input.buyer?.email === "string" ? { ...input.buyer, email: undefined } : input.buyer;
+    parseInput(issueInvoiceInputSchema, { ...input, buyer, currency: undefined }, "ezreceipt");
     const r = await this.client.request<Record<string, unknown>>(
       ENDPOINTS.issue,
       this.buildIssueBody(input),

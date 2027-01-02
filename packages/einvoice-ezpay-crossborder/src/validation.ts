@@ -114,6 +114,7 @@ function assertValidAmounts(
   currency: string,
   hint = "",
 ): void {
+  if (amount == null) throw fail("amount is required");
   const foreign = currency !== "TWD";
   const { salesAmount, taxAmount, totalAmount } = amount;
   for (const [name, v] of [

@@ -409,6 +409,15 @@ describe("allowance lifecycle", () => {
     });
   });
 
+  it.each([undefined, null])("rejects an amount of %s with VALIDATION", async (amount) => {
+    const bad = { amount } as unknown as Pick<AllowanceInput, "amount">;
+    const expected = { code: "VALIDATION", message: expect.stringMatching(/^amount/) };
+    await expect(testProvider().allowance({ ...allowance, ...bad })).rejects.toMatchObject(
+      expected,
+    );
+    await expect(testProvider().issue({ ...twdInput, ...bad })).rejects.toMatchObject(expected);
+  });
+
   it("rejects decimal amounts without providerOptions.currency instead of rounding them", async () => {
     await expect(
       testProvider().allowance({ ...usd, providerOptions: undefined }),

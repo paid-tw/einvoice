@@ -197,6 +197,20 @@ describe("issue", () => {
     });
   });
 
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["an array", []],
+    ["a string", "member_001"],
+    ["an object with a non-string email", { email: 1 }],
+  ])("rejects a buyer that is %s before sending", async (_, buyer) => {
+    const input = { ...b2cInput, buyer } as unknown as IssueInvoiceInput;
+    await expect(testProvider().issue(input)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/^buyer/),
+    });
+  });
+
   it("rejects invalid input via the shared schema as a normalized InvoiceError (allowance)", async () => {
     // allowance/void/voidAllowance/query adopt the shared schemas; an
     // inconsistent amount is rejected by parseInput before any network call.
